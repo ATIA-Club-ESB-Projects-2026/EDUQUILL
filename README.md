@@ -730,11 +730,6 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 🗺️ Roadmap
 
-### Current Sprint (Sprint 1)
-- ✅ Project setup and infrastructure
-- ✅ Basic RAG pipeline
-- 🔄 LLM integration
-
 ### Upcoming Features
 - 🔮 Advanced analytics with ML insights
 - 🌐 Additional language support (Spanish, German, Chinese)
