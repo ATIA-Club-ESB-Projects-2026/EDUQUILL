@@ -719,15 +719,6 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ---
 
-## 📞 Support & Contact
-
-- 📧 **Email**: support@eduquill.edu
-- 💬 **Discussions**: [GitHub Discussions](https://github.com/your-org/eduquill/discussions)
-- 🐛 **Bug Reports**: [GitHub Issues](https://github.com/your-org/eduquill/issues)
-- 📖 **Documentation**: [docs.eduquill.edu](https://docs.eduquill.edu)
-
----
-
 ## 🗺️ Roadmap
 
 ### Upcoming Features
