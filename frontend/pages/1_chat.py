@@ -2,47 +2,161 @@
 Chat Page.
 
 This page provides the main RAG chatbot interface.
-
-TODO:
-- Create chat interface with message history
-- Add message input field
-- Implement message sending to backend
-- Display AI responses with sources
-- Add session management
-- Implement streaming responses
-- Add export chat history functionality
 """
 
-# import streamlit as st
-# from frontend.utils.api_client import APIClient
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
-# st.title("💬 AI Chat Assistant")
-# st.write("Ask me anything about your course materials!")
+import streamlit as st
+from utils.api_client import get_api_client
+import uuid
 
-# TODO: Initialize chat history in session state
-# if 'chat_history' not in st.session_state:
-#     st.session_state.chat_history = []
+st.set_page_config(page_title="EduQuill Chat", page_icon="💬", layout="wide")
 
-# TODO: Display chat history
-# for message in st.session_state.chat_history:
-#     # Display message based on role (user/assistant)
-#     pass
+st.title("💬 EduQuill AI Chat")
+st.write("Ask me anything about your course materials!")
 
-# TODO: Add message input
-# user_input = st.chat_input("Type your message here...")
+# Initialize session state
+if 'chat_history' not in st.session_state:
+    st.session_state.chat_history = []
 
-# TODO: Handle message sending
-# if user_input:
-#     # Add user message to history
-#     # Send to backend API
-#     # Display assistant response
-#     # Show sources if available
-#     pass
+if 'session_id' not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
 
-# TODO: Add sidebar with chat options
-# with st.sidebar:
-#     st.subheader("Chat Options")
-#     # Add options like clear history, export chat, etc.
-#     pass
+if 'api_client' not in st.session_state:
+    st.session_state.api_client = get_api_client()
 
-# TODO: Display sources section
+# Sidebar configuration
+with st.sidebar:
+    st.subheader("⚙️ Chat Settings")
+    
+    # Provider selection
+    provider_type = st.selectbox(
+        "LLM Provider",
+        options=["ollama", "groq"],
+        index=0,
+        help="Choose between local (Ollama) or cloud (Groq) LLM"
+    )
+    
+    # Model selection based on provider
+    if provider_type == "ollama":
+        model_options = [
+            "llama3",
+            "llama3.2",
+            "qwen2.5:14b-instruct",
+            "mistral",
+            "mixtral",
+            "phi3"
+        ]
+    else:
+        model_options = [
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "mixtral-8x7b-32768",
+            "gemma-7b-it"
+        ]
+    
+    model = st.selectbox(
+        "Model",
+        options=model_options,
+        index=0
+    )
+    
+    # API key for Groq
+    api_key = None
+    if provider_type == "groq":
+        api_key = st.text_input(
+            "Groq API Key",
+            type="password",
+            help="Get your API key from console.groq.com"
+        )
+    
+    # Number of documents to retrieve
+    k = st.slider(
+        "Documents to retrieve",
+        min_value=1,
+        max_value=10,
+        value=5,
+        help="Number of relevant document chunks to use as context"
+    )
+    
+    st.divider()
+    
+    # Session info
+    st.caption(f"Session ID: `{st.session_state.session_id[:8]}...`")
+    
+    # Clear chat button
+    if st.button("🗑️ Clear Chat", use_container_width=True):
+        st.session_state.chat_history = []
+        st.session_state.api_client.clear_chat_history(st.session_state.session_id)
+        st.session_state.session_id = str(uuid.uuid4())
+        st.rerun()
+    
+    # Check backend status
+    st.divider()
+    if st.session_state.api_client.health_check():
+        st.success("✅ Backend connected")
+    else:
+        st.error("❌ Backend not available")
+        st.info("Run: `uvicorn backend.main:app --reload`")
+
+# Display chat history
+for message in st.session_state.chat_history:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        
+        # Show sources for assistant messages
+        if message["role"] == "assistant" and message.get("sources"):
+            with st.expander("📚 Sources", expanded=False):
+                for i, source in enumerate(message["sources"], 1):
+                    st.markdown(f"**Source {i}**: {source.get('title', 'Unknown')}")
+                    st.caption(source.get('text', '')[:200] + "...")
+                    st.caption(f"Score: {source.get('score', 0):.4f}")
+                    st.divider()
+
+# Chat input
+if user_input := st.chat_input("Ask a question about your documents..."):
+    # Add user message to history
+    st.session_state.chat_history.append({
+        "role": "user",
+        "content": user_input
+    })
+    
+    # Display user message
+    with st.chat_message("user"):
+        st.markdown(user_input)
+    
+    # Get response from API
+    with st.chat_message("assistant"):
+        with st.spinner("Thinking..."):
+            response = st.session_state.api_client.send_message(
+                message=user_input,
+                session_id=st.session_state.session_id,
+                k=k,
+                model=model,
+                provider_type=provider_type,
+                api_key=api_key
+            )
+            
+            answer = response.get("answer", "Sorry, I couldn't generate a response.")
+            sources = response.get("sources", [])
+            
+            # Display answer
+            st.markdown(answer)
+            
+            # Display sources
+            if sources:
+                with st.expander("📚 Sources", expanded=False):
+                    for i, source in enumerate(sources, 1):
+                        st.markdown(f"**Source {i}**: {source.get('title', 'Unknown')}")
+                        st.caption(source.get('text', '')[:200] + "...")
+                        st.caption(f"Score: {source.get('score', 0):.4f}")
+                        st.divider()
+            
+            # Add assistant message to history
+            st.session_state.chat_history.append({
+                "role": "assistant",
+                "content": answer,
+                "sources": sources
+            })

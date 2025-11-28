@@ -3,29 +3,60 @@ Main FastAPI application entry point.
 
 This file initializes the FastAPI application, sets up middleware,
 includes all routers, and configures CORS settings.
-
-TODO:
-- Initialize FastAPI app with title, description, and version
-- Configure CORS middleware for frontend communication
-- Include all API routers (auth, chat, quiz, study_plan, etc.)
-- Set up exception handlers
-- Configure startup and shutdown events
-- Add logging configuration
 """
 
-# Import FastAPI and necessary dependencies
-# from fastapi import FastAPI
-# from fastapi.middleware.cors import CORSMiddleware
-# from backend.api.routes import auth, chat, quiz, study_plan, recommendations, voice
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-# TODO: Initialize FastAPI application
+from backend.api.routes import chat, documents
 
-# TODO: Configure CORS settings
+# Initialize FastAPI application
+app = FastAPI(
+    title="EduQuill API",
+    description="AI-powered learning companion for students and teachers",
+    version="1.0.0"
+)
 
-# TODO: Include routers from api/routes
+# Configure CORS settings
+origins = [
+    "http://localhost:8501",     # Streamlit default port
+    "http://127.0.0.1:8501",
+    "http://localhost:5173",     # Vite/React default port
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",     # Common dev port
+    "http://127.0.0.1:3000",
+]
 
-# TODO: Add health check endpoint
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-# TODO: Configure startup events (initialize vector store, load models, etc.)
+# Include routers
+app.include_router(chat.router, prefix="/api/v1", tags=["chat"])
+app.include_router(documents.router, prefix="/api/v1", tags=["documents"])
 
-# TODO: Configure shutdown events (cleanup resources)
+
+@app.get("/")
+async def root():
+    """Root endpoint - health check."""
+    return {
+        "message": "Welcome to EduQuill API",
+        "status": "running",
+        "version": "1.0.0"
+    }
+
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint."""
+    return {"status": "healthy"}
+
+
+# Run with: uvicorn backend.main:app --reload --port 8000
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

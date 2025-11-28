@@ -2,85 +2,193 @@
 LLM Manager.
 
 This module manages LLM initialization, configuration, and interaction
-for all AI agents.
-
-TODO:
-- Implement LLM provider abstraction (Ollama, HuggingFace, Groq, OpenAI)
-- Add model loading and initialization
-- Implement chat completion
-- Add streaming support
-- Implement token counting
-- Add temperature and parameter configuration
-- Implement fallback mechanisms
-- Add caching for repeated queries
+supporting multiple providers (Ollama, Groq).
 """
 
-# from typing import List, Dict, Optional, AsyncIterator
-# import ollama
+from typing import List, Literal, Optional
+import asyncio
+import os
 
-# class LLMManager:
-#     """Manager for LLM operations."""
-    
-#     def __init__(
-#         self,
-#         provider: str = "ollama",
-#         model_name: str = "llama3.1",
-#         temperature: float = 0.7
-#     ):
-#         """
-#         Initialize LLM manager.
-        
-#         Args:
-#             provider: LLM provider (ollama, huggingface, groq, openai)
-#             model_name: Name of the model to use
-#             temperature: Temperature for generation
-#         """
-#         pass
-    
-#     async def generate(
-#         self,
-#         prompt: str,
-#         system_message: Optional[str] = None,
-#         max_tokens: Optional[int] = None
-#     ) -> str:
-#         """
-#         Generate completion for a prompt.
-        
-#         Args:
-#             prompt: User prompt
-#             system_message: Optional system message
-#             max_tokens: Maximum tokens to generate
-            
-#         Returns:
-#             Generated text
-#         """
-#         pass
-    
-#     async def generate_stream(
-#         self,
-#         prompt: str,
-#         system_message: Optional[str] = None
-#     ) -> AsyncIterator[str]:
-#         """
-#         Generate streaming completion.
-        
-#         Args:
-#             prompt: User prompt
-#             system_message: Optional system message
-            
-#         Yields:
-#             Chunks of generated text
-#         """
-#         pass
+try:
+    from langchain_community.chat_models import ChatOllama
+except ImportError:
+    from langchain_ollama import ChatOllama
 
-# TODO: Initialize LLM based on provider
-# TODO: Implement Ollama integration
-# TODO: Implement HuggingFace integration
-# TODO: Implement Groq integration
-# TODO: Implement OpenAI integration
-# TODO: Add prompt template management
-# TODO: Implement streaming generation
-# TODO: Add token counting
-# TODO: Implement caching mechanism
-# TODO: Add error handling and retries
-# TODO: Implement model switching
+try:
+    from langchain_groq import ChatGroq
+except ImportError:
+    ChatGroq = None
+
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+from langchain_core.language_models.chat_models import BaseChatModel
+
+
+def get_llm(
+    model: str = "llama3", 
+    provider_type: Literal["ollama", "groq"] = "ollama",
+    api_key: Optional[str] = None,
+    temperature: float = 0.7
+) -> BaseChatModel:
+    """
+    Get LangChain LLM instance based on provider type.
+    
+    Args:
+        model: Model name (e.g., "llama3", "mistral", "llama-3.1-8b-instant")
+        provider_type: Either "ollama" for local or "groq" for API
+        api_key: Optional API key for Groq
+        temperature: Temperature for generation
+    
+    Returns:
+        BaseChatModel instance (ChatOllama or ChatGroq)
+    """
+    if provider_type == "groq":
+        if ChatGroq is None:
+            raise ImportError(
+                "langchain-groq is not installed. Install it with: pip install langchain-groq"
+            )
+        # Use provided API key or fallback to environment variable
+        groq_api_key = api_key or os.getenv("GROQ_API_KEY")
+        if not groq_api_key:
+            raise ValueError(
+                "Groq API key is required. Please provide it in the request or set GROQ_API_KEY environment variable."
+            )
+        return ChatGroq(
+            model=model,
+            groq_api_key=groq_api_key,
+            temperature=temperature,
+        )
+    else:  # ollama
+        return ChatOllama(
+            model=model,
+            base_url="http://localhost:11434",
+            temperature=temperature,
+        )
+
+
+class LLMManager:
+    """Manager for LLM operations with support for multiple providers."""
+    
+    def __init__(
+        self,
+        provider: Literal["ollama", "groq"] = "ollama",
+        model_name: str = "llama3",
+        temperature: float = 0.7,
+        api_key: Optional[str] = None
+    ):
+        """
+        Initialize LLM manager.
+        
+        Args:
+            provider: LLM provider (ollama, groq)
+            model_name: Name of the model to use
+            temperature: Temperature for generation
+            api_key: Optional API key for cloud providers
+        """
+        self.provider = provider
+        self.model_name = model_name
+        self.temperature = temperature
+        self.api_key = api_key
+        
+        # Initialize LLM
+        self.llm = get_llm(
+            model=model_name,
+            provider_type=provider,
+            api_key=api_key,
+            temperature=temperature
+        )
+    
+    async def generate(
+        self,
+        prompt: str,
+        system_message: Optional[str] = None,
+        history: Optional[List] = None
+    ) -> str:
+        """
+        Generate completion for a prompt.
+        
+        Args:
+            prompt: User prompt
+            system_message: Optional system message
+            history: Optional conversation history
+            
+        Returns:
+            Generated text
+        """
+        messages = []
+        
+        # Add system message
+        if system_message:
+            messages.append(SystemMessage(content=system_message))
+        
+        # Add conversation history
+        if history:
+            messages.extend(history)
+        
+        # Add user prompt
+        messages.append(HumanMessage(content=prompt))
+        
+        # Run in thread pool to avoid blocking
+        loop = asyncio.get_event_loop()
+        response = await loop.run_in_executor(
+            None, 
+            lambda: self.llm.invoke(messages)
+        )
+        
+        return response.content if hasattr(response, 'content') else str(response)
+    
+    def generate_sync(
+        self,
+        prompt: str,
+        system_message: Optional[str] = None,
+        history: Optional[List] = None
+    ) -> str:
+        """
+        Synchronous version of generate.
+        
+        Args:
+            prompt: User prompt
+            system_message: Optional system message
+            history: Optional conversation history
+            
+        Returns:
+            Generated text
+        """
+        messages = []
+        
+        if system_message:
+            messages.append(SystemMessage(content=system_message))
+        
+        if history:
+            messages.extend(history)
+        
+        messages.append(HumanMessage(content=prompt))
+        
+        response = self.llm.invoke(messages)
+        return response.content if hasattr(response, 'content') else str(response)
+    
+    def switch_model(
+        self, 
+        model_name: str, 
+        provider: Optional[str] = None,
+        api_key: Optional[str] = None
+    ):
+        """
+        Switch to a different model.
+        
+        Args:
+            model_name: Name of the new model
+            provider: Optional new provider
+            api_key: Optional new API key
+        """
+        if provider:
+            self.provider = provider
+        if api_key:
+            self.api_key = api_key
+        
+        self.model_name = model_name
+        self.llm = get_llm(
+            model=model_name,
+            provider_type=self.provider,
+            api_key=self.api_key,
+            temperature=self.temperature
+        )

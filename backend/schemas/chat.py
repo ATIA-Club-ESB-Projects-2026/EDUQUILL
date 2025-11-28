@@ -2,54 +2,50 @@
 Chat Schemas.
 
 Pydantic models for chat-related data validation.
-
-TODO:
-- Define ChatRequest schema
-- Define ChatResponse schema
-- Define ChatHistory schema
-- Define Message schema
-- Add validation rules
 """
 
-# from pydantic import BaseModel, Field
-# from typing import List, Optional, Dict
-# from datetime import datetime
+from pydantic import BaseModel, Field
+from typing import List, Optional, Literal
+from datetime import datetime
 
-# class Message(BaseModel):
-#     """Schema for a chat message."""
-#     role: str  # user, assistant, system
-#     content: str
-#     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
-# class ChatRequest(BaseModel):
-#     """Schema for chat request."""
-#     message: str
-#     session_id: Optional[str] = None
-#     include_sources: bool = True
-#     stream: bool = False
+class ChatRequest(BaseModel):
+    """Schema for chat request."""
+    query: str = Field(..., description="User's question or message")
+    session_id: Optional[str] = Field(None, description="Session ID for conversation memory")
+    k: int = Field(default=5, description="Number of documents to retrieve")
+    model: str = Field(default="llama3", description="LLM model name")
+    provider_type: Literal["ollama", "groq"] = Field(default="ollama", description="LLM provider")
+    api_key: Optional[str] = Field(None, description="API key for cloud providers")
+    include_sources: bool = Field(default=True, description="Whether to include source citations")
 
-# class Source(BaseModel):
-#     """Schema for source citation."""
-#     document_id: str
-#     document_name: str
-#     chunk_text: str
-#     relevance_score: float
-#     page_number: Optional[int] = None
 
-# class ChatResponse(BaseModel):
-#     """Schema for chat response."""
-#     message: str
-#     session_id: str
-#     sources: Optional[List[Source]] = []
-#     timestamp: datetime = Field(default_factory=datetime.utcnow)
+class ChatResponseSource(BaseModel):
+    """Schema for source citation in chat response."""
+    doc_id: str = Field(..., description="Document ID")
+    title: str = Field(..., description="Document title")
+    chunk_index: int = Field(..., description="Chunk index within document")
+    text: str = Field(..., description="Text content of the chunk")
+    score: float = Field(..., description="Relevance score")
 
-# class ChatHistory(BaseModel):
-#     """Schema for chat history."""
-#     session_id: str
-#     messages: List[Message]
-#     created_at: datetime
-#     updated_at: datetime
 
-# TODO: Add more chat-related schemas as needed
-# TODO: Add validation rules
-# TODO: Add documentation strings
+class ChatResponse(BaseModel):
+    """Schema for chat response."""
+    answer: str = Field(..., description="Generated answer")
+    sources: List[ChatResponseSource] = Field(default=[], description="Source citations")
+    session_id: Optional[str] = Field(None, description="Session ID")
+
+
+class Message(BaseModel):
+    """Schema for a chat message."""
+    role: Literal["user", "assistant", "system"] = Field(..., description="Message role")
+    content: str = Field(..., description="Message content")
+    timestamp: datetime = Field(default_factory=datetime.utcnow, description="Message timestamp")
+
+
+class ChatHistory(BaseModel):
+    """Schema for chat history."""
+    session_id: str = Field(..., description="Session identifier")
+    messages: List[Message] = Field(default=[], description="List of messages")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)

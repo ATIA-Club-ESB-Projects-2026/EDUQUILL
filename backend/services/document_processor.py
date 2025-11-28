@@ -2,49 +2,151 @@
 Document Processor Service.
 
 This module handles document upload, text extraction, and preprocessing
-for various file formats.
-
-TODO:
-- Implement document upload handling
-- Add text extraction for PDF files
-- Add text extraction for DOCX files
-- Add text extraction for TXT and other text formats
-- Implement OCR for scanned documents
-- Add document cleaning and preprocessing
-- Implement metadata extraction
-- Add error handling for corrupted files
+for various file formats using LangChain loaders.
 """
 
-# from typing import List, Dict
-# import PyPDF2
-# import docx
-# from pathlib import Path
+from typing import List, Dict
+from pathlib import Path
 
-# class DocumentProcessor:
-#     """Service for processing uploaded documents."""
+from langchain_community.document_loaders import PyPDFLoader
+
+try:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+except ImportError:
+    from langchain.text_splitter import RecursiveCharacterTextSplitter
+
+
+class DocumentProcessor:
+    """Service for processing uploaded documents."""
     
-#     def __init__(self):
-#         """Initialize document processor."""
-#         pass
+    def __init__(self):
+        """Initialize document processor."""
+        self.supported_formats = ['pdf', 'txt', 'md']
     
-#     async def process_document(self, file_path: str) -> Dict:
-#         """
-#         Process a document and extract text.
+    def process_document(self, file_path: str) -> Dict:
+        """
+        Process a document and extract text.
         
-#         Args:
-#             file_path: Path to the document file
+        Args:
+            file_path: Path to the document file
             
-#         Returns:
-#             Dictionary containing text and metadata
-#         """
-#         pass
+        Returns:
+            Dictionary containing text and metadata
+        """
+        path = Path(file_path)
+        file_type = path.suffix.lower().lstrip('.')
+        
+        if file_type == 'pdf':
+            return self._process_pdf(file_path)
+        elif file_type in ['txt', 'md']:
+            return self._process_text(file_path)
+        else:
+            raise ValueError(f"Unsupported file type: {file_type}")
+    
+    def _process_pdf(self, file_path: str) -> Dict:
+        """
+        Process PDF file using LangChain PyPDFLoader.
+        
+        Args:
+            file_path: Path to PDF file
+            
+        Returns:
+            Dictionary with text and metadata
+        """
+        loader = PyPDFLoader(file_path)
+        documents = loader.load()
+        
+        # Combine all pages
+        full_text = "\n\n".join([doc.page_content for doc in documents])
+        
+        return {
+            'text': full_text,
+            'documents': documents,
+            'metadata': {
+                'filename': Path(file_path).name,
+                'file_type': 'pdf',
+                'num_pages': len(documents)
+            }
+        }
+    
+    def _process_text(self, file_path: str) -> Dict:
+        """
+        Process plain text file.
+        
+        Args:
+            file_path: Path to text file
+            
+        Returns:
+            Dictionary with text and metadata
+        """
+        with open(file_path, 'r', encoding='utf-8') as f:
+            text = f.read()
+        
+        return {
+            'text': text,
+            'documents': None,
+            'metadata': {
+                'filename': Path(file_path).name,
+                'file_type': Path(file_path).suffix.lower().lstrip('.'),
+                'num_pages': 1
+            }
+        }
+    
+    def pdf_to_chunks(
+        self, 
+        file_path: str, 
+        chunk_size: int = 400, 
+        overlap: int = 50
+    ) -> List[str]:
+        """
+        Load PDF and split into chunks using LangChain.
+        
+        Args:
+            file_path: Path to PDF file
+            chunk_size: Size of each chunk
+            overlap: Overlap between chunks
+            
+        Returns:
+            List of text chunks
+        """
+        loader = PyPDFLoader(file_path)
+        documents = loader.load()
+        
+        # Use LangChain's RecursiveCharacterTextSplitter
+        text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=chunk_size,
+            chunk_overlap=overlap,
+            length_function=len,
+            separators=["\n\n", "\n", " ", ""]
+        )
+        
+        chunks = text_splitter.split_documents(documents)
+        return [chunk.page_content for chunk in chunks]
 
-# TODO: Implement PDF text extraction
-# TODO: Implement DOCX text extraction
-# TODO: Implement TXT file reading
-# TODO: Add support for other formats (PPT, HTML, etc.)
-# TODO: Implement OCR for images and scanned PDFs
-# TODO: Add document cleaning (remove headers, footers, etc.)
-# TODO: Extract and store document metadata
-# TODO: Handle encoding issues
-# TODO: Implement batch processing
+
+def ingest_document(file_path: str, doc_id: str, title: str) -> None:
+    """
+    Ingest document into vector store.
+    
+    This is a convenience function that processes a document and
+    adds it to the vector store.
+    
+    Args:
+        file_path: Path to the document file
+        doc_id: Unique document ID
+        title: Document title
+    """
+    from backend.services.vector_store import VectorStore
+    
+    processor = DocumentProcessor()
+    chunks = processor.pdf_to_chunks(file_path)
+    
+    # Prepare metadatas
+    metadatas: List[Dict] = [
+        {"doc_id": doc_id, "title": title, "chunk_index": i}
+        for i in range(len(chunks))
+    ]
+    
+    # Add to vector store
+    store = VectorStore()
+    store.add_chunks(doc_id=doc_id, chunks=chunks, metadatas=metadatas)
