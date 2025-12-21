@@ -1,56 +1,57 @@
-"""
-Voice Schemas.
 
-Pydantic models for voice-related data validation.
+from typing import List, Optional, Any, Dict
+from pydantic import BaseModel
 
-TODO:
-- Define VoiceRequest schema
-- Define VoiceResponse schema
-- Define TranscriptionRequest schema
-- Add validation rules
-"""
+class ASRSegment(BaseModel):
+    start: float
+    end: float
+    text: str
 
-# from pydantic import BaseModel, Field
-# from typing import Optional
-# from datetime import datetime
+class ASRData(BaseModel):
+    confidence: float
+    segments: List[ASRSegment]
 
-# class SpeechToTextRequest(BaseModel):
-#     """Schema for speech-to-text request."""
-#     audio_data: bytes
-#     language: str = "en"
-#     format: str = "wav"  # wav, mp3, etc.
+class ProsodyData(BaseModel):
+    speech_rate_wps: float
+    pitch_mean_hz: float
+    pitch_range_hz: float
+    energy_db: float
+    pause_ratio: float
 
-# class SpeechToTextResponse(BaseModel):
-#     """Schema for speech-to-text response."""
-#     text: str
-#     confidence: Optional[float] = None
-#     language: str
-#     duration: Optional[float] = None
+class EmotionData(BaseModel):
+    label: Optional[str] = None
+    valence: Optional[float] = None
+    arousal: Optional[float] = None
+    confidence: Optional[float] = None
 
-# class TextToSpeechRequest(BaseModel):
-#     """Schema for text-to-speech request."""
-#     text: str
-#     language: str = "en"
-#     voice: Optional[str] = None
-#     speed: float = Field(1.0, ge=0.5, le=2.0)
+class Paralinguistics(BaseModel):
+    emotion: Optional[EmotionData] = None
+    prosody: Optional[ProsodyData] = None
 
-# class TextToSpeechResponse(BaseModel):
-#     """Schema for text-to-speech response."""
-#     audio_data: bytes
-#     format: str
-#     duration: float
+class SpeakerData(BaseModel):
+    id: Optional[str] = None
+    similarity: Optional[float] = None
+    verified: bool = False
 
-# class VoiceCommandRequest(BaseModel):
-#     """Schema for voice command request."""
-#     command: str
-#     session_id: Optional[str] = None
+class DiarizationTurn(BaseModel):
+    speaker: str
+    start: float
+    end: float
 
-# class VoiceCommandResponse(BaseModel):
-#     """Schema for voice command response."""
-#     response: str
-#     action: Optional[str] = None
-#     success: bool
+class DiarizationData(BaseModel):
+    enabled: bool
+    turns: List[DiarizationTurn]
 
-# TODO: Add more voice-related schemas as needed
-# TODO: Add validation rules
-# TODO: Add documentation strings
+class DeviceContext(BaseModel):
+    sample_rate: int
+    duration_s: float
+
+class VoiceProcessResponse(BaseModel):
+    session_id: str
+    text: str
+    language: str
+    asr: ASRData
+    paralinguistics: Paralinguistics
+    speaker: SpeakerData
+    diarization: DiarizationData
+    device_context: DeviceContext

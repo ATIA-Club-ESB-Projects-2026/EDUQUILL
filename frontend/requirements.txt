@@ -16,7 +16,11 @@ plotly==5.18.0
 matplotlib==3.8.2
 
 # Audio Processing (for voice assistant)
-# pyaudio==0.2.14
+streamlit-mic-recorder
+requests
+
+pyaudio # Required for local mic access
+pygame # Required for server-side playback control (barge-in)
 # sounddevice==0.4.6
 # soundfile==0.12.1
 # pydub==0.25.1

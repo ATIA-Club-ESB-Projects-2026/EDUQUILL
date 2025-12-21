@@ -67,3 +67,13 @@ mypy==1.7.1
 
 # Logging
 loguru==0.7.2
+
+# Audio Processing
+faster-whisper>=0.10.0
+librosa>=0.10.1
+numpy>=1.24.0
+soundfile>=0.12.1
+gTTS>=2.5.0
+transformers
+torch
+torchaudio

@@ -82,7 +82,8 @@ async def rag_answer(
     session_id: Optional[str] = None,
     model: str = "llama3",
     provider_type: str = "ollama",
-    api_key: Optional[str] = None
+    api_key: Optional[str] = None,
+    emotion: Optional[str] = None
 ) -> Tuple[str, Dict]:
     """
     Perform RAG query - retrieve documents and generate answer.
@@ -94,6 +95,7 @@ async def rag_answer(
         model: LLM model name
         provider_type: LLM provider (ollama or groq)
         api_key: Optional API key for cloud providers
+        emotion: Detected user emotion string
     
     Returns:
         Tuple of (answer string, metadata dict with sources)
@@ -115,7 +117,8 @@ async def rag_answer(
         session_id=session_id,
         model=model,
         provider_type=provider_type,
-        api_key=api_key
+        api_key=api_key,
+        emotion=emotion
     )
     
     return answer, {
@@ -132,6 +135,7 @@ async def generate_answer(
     model: str = "llama3",
     provider_type: str = "ollama",
     api_key: Optional[str] = None,
+    emotion: Optional[str] = None
 ) -> str:
     """
     Generate answer using LLM with conversation memory.
@@ -146,6 +150,7 @@ async def generate_answer(
         model: LLM model name
         provider_type: LLM provider type
         api_key: Optional API key
+        emotion: Detected user emotion
         
     Returns:
         Generated answer string
@@ -156,7 +161,13 @@ async def generate_answer(
     context_text = format_context(contexts)
     
     # Build messages list
-    messages = [SystemMessage(content=EDUQUILL_SYSTEM_PROMPT)]
+    system_prompt_text = EDUQUILL_SYSTEM_PROMPT
+    
+    # ACCOMMODATE EMOTION
+    if emotion:
+        system_prompt_text += f"\n\nCURRENT USER EMOTION: {emotion}\nYou are an empathetic assistant. Adapt your tone to match or soothe the user's emotion stated above."
+        
+    messages = [SystemMessage(content=system_prompt_text)]
     
     # Add conversation history if session exists
     if session_id:
