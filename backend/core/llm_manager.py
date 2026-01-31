@@ -10,9 +10,9 @@ import asyncio
 import os
 
 try:
-    from langchain_community.chat_models import ChatOllama
-except ImportError:
     from langchain_ollama import ChatOllama
+except ImportError:
+    from langchain_community.chat_models import ChatOllama
 
 try:
     from langchain_groq import ChatGroq

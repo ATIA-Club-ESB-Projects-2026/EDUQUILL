@@ -1,5 +1,6 @@
 
 import os
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 import numpy as np
@@ -56,6 +57,9 @@ class AudioPipeline:
         """
         Main pipeline entry point.
         """
+        processing_start = time.time()
+        metrics = {"asr": 0.0, "emotion": 0.0, "prosody": 0.0, "total": 0.0}
+
         # Ensure models are loaded
         if self.asr_model is None:
             self.load_models(cfg)
@@ -67,25 +71,33 @@ class AudioPipeline:
             # It handles various formats using av/ffmpeg if available
             audio = decode_audio(audio)
             sr = 16000 # decode_audio resamples to 16k
+            
+        # --- PREPROCESSING (VAD & Noise Reduction) ---
+        try:
+            from backend.services.vad import VoiceProcessor
+            processor = VoiceProcessor(sample_rate=sr)
+            # Apply processing
+            audio = processor.process_array(audio)
+            # Clip to valid range for float32 audio [-1.0, 1.0] if needed, though whisper is robust
+        except Exception as e:
+            print(f"Preprocessing failed: {e}")
+        # ---------------------------------------------
 
         # 1) ASR (always)
+        t0 = time.time()
         # Force English as requested
         segments, info = self.asr_model.transcribe(audio, beam_size=5, language="en")
         
-        # Collect segments immediately as it's a generator
+        # Collect segments
         seg_list = list(segments)
         full_text = " ".join([s.text for s in seg_list]).strip()
         
-        # Use first segment confidence or average
+        # Calculate confidence
         avg_confidence = 0.0
         if seg_list:
-            avg_confidence = sum([s.avg_logprob for s in seg_list]) / len(seg_list)
-            # transform logprob to linear confidence roughly if needed, 
-            # but faster-whisper gives avg_logprob. 
-            # Let's just use it as is or map it. 
-            # Actually faster-whisper segments have 'no_speech_prob' too.
-            # Simplified for now: exp(avg_logprob) is a proxy for probability
-            avg_confidence = np.exp(avg_confidence) 
+            avg_confidence = sum([np.exp(s.avg_logprob) for s in seg_list]) / len(seg_list)
+        
+        metrics["asr"] = (time.time() - t0) * 1000 # ms
 
         formatted_segments = [
             {"start": s.start, "end": s.end, "text": s.text} for s in seg_list
@@ -107,10 +119,13 @@ class AudioPipeline:
 
         # 2) Prosody (cheap)
         if cfg.enable_prosody:
+            t0 = time.time()
             user_state["paralinguistics"]["prosody"] = self._extract_prosody(audio, sr)
+            metrics["prosody"] = (time.time() - t0) * 1000
 
-        # 3) Emotion (optional - stub for now as we use generic one)
+        # 3) Emotion
         if cfg.enable_emotion:
+            t0 = time.time()
             print(f"DEBUG: Emotion Enabled. Audio Shape: {audio.shape if hasattr(audio, 'shape') else 'Unknown'}")
             try:
                 user_state["paralinguistics"]["emotion"] = self._extract_emotion(audio, sr)
@@ -123,8 +138,12 @@ class AudioPipeline:
                     "valence": None,
                     "arousal": None
                 }
+            metrics["emotion"] = (time.time() - t0) * 1000
         else:
             print("DEBUG: Emotion disabled in config.")
+        
+        metrics["total"] = (time.time() - processing_start) * 1000
+        user_state["processing_time"] = metrics
 
         return user_state
 

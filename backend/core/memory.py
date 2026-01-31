@@ -104,18 +104,23 @@ def add_message(session_id: str, user_message: str, assistant_message: str):
     memory.chat_memory.add_ai_message(assistant_message)
 
 
-def get_history_messages(session_id: str) -> List:
+def get_history_messages(session_id: str, limit: Optional[int] = None) -> List:
     """
     Get conversation history as LangChain message objects.
     
     Args:
         session_id: Session identifier
+        limit: Optional number of most recent messages to return
     
     Returns:
         List of HumanMessage and AIMessage objects
     """
     memory = get_memory(session_id)
-    return memory.chat_memory.messages
+    messages = memory.chat_memory.messages
+    
+    if limit:
+        return messages[-limit:]
+    return messages
 
 
 def get_history(session_id: str) -> List[tuple]:

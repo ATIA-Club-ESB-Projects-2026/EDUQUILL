@@ -76,7 +76,8 @@ class RAGAgent(BaseAgent):
         context, sources = self.retrieval_service.format_retrieved_context(result)
         
         # Get conversation history
-        history = get_history_messages(session_id)
+        # Get conversation history (last 3 turns = 6 messages)
+        history = get_history_messages(session_id, limit=6)
         
         # Build prompt
         user_prompt = build_rag_user_prompt(query, context)

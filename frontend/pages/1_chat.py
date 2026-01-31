@@ -10,7 +10,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import streamlit as st
 from utils.api_client import get_api_client
+from frontend.utils.session_state import init_session_state
 import uuid
+
+# Initialize session state (loads settings from disk)
+init_session_state()
 
 st.set_page_config(page_title="EduQuill Chat", page_icon="💬", layout="wide")
 
@@ -31,12 +35,26 @@ if 'api_client' not in st.session_state:
 with st.sidebar:
     st.subheader("⚙️ Chat Settings")
     
+    # Initialize global settings update from this page
+    from frontend.utils.session_state import persist_state_key
+
+    def on_provider_change():
+        persist_state_key("chat_provider")
+
+    def on_model_change():
+        persist_state_key("chat_model")
+
+    def on_k_change():
+        persist_state_key("retrieve_k")
+
     # Provider selection
     provider_type = st.selectbox(
         "LLM Provider",
         options=["ollama", "groq"],
-        index=0,
-        help="Choose between local (Ollama) or cloud (Groq) LLM"
+        index=0 if st.session_state.get("chat_provider", "ollama") == "ollama" else 1,
+        help="Choose between local (Ollama) or cloud (Groq) LLM",
+        key="chat_provider",
+        on_change=on_provider_change
     )
     
     # Model selection based on provider
@@ -57,10 +75,21 @@ with st.sidebar:
             "gemma-7b-it"
         ]
     
+    # Currently selected model from settings
+    current_model = st.session_state.get("chat_model", "llama3")
+    
+    # If the current model isn't in the list (e.g. custom typed in settings), add it temporarily or default to index 0
+    try:
+        model_index = model_options.index(current_model)
+    except ValueError:
+        model_index = 0
+
     model = st.selectbox(
         "Model",
         options=model_options,
-        index=0
+        index=model_index,
+        key="chat_model",
+        on_change=on_model_change
     )
     
     # API key for Groq
@@ -69,7 +98,8 @@ with st.sidebar:
         api_key = st.text_input(
             "Groq API Key",
             type="password",
-            help="Get your API key from console.groq.com"
+            help="Get your API key from console.groq.com",
+            key="groq_api_key" # Optionally persist this too? Security risk. Let's not persist key to disk for now.
         )
     
     # Number of documents to retrieve
@@ -77,8 +107,10 @@ with st.sidebar:
         "Documents to retrieve",
         min_value=1,
         max_value=10,
-        value=5,
-        help="Number of relevant document chunks to use as context"
+        value=st.session_state.get("retrieve_k", 3),
+        help="Number of relevant document chunks to use as context",
+        key="retrieve_k",
+        on_change=on_k_change
     )
     
     st.divider()

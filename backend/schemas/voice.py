@@ -50,8 +50,16 @@ class VoiceProcessResponse(BaseModel):
     session_id: str
     text: str
     language: str
-    asr: ASRData
-    paralinguistics: Paralinguistics
-    speaker: SpeakerData
-    diarization: DiarizationData
-    device_context: DeviceContext
+    asr: Dict[str, Any]
+    paralinguistics: Dict[str, Any]
+    speaker: Dict[str, Any]
+    diarization: Dict[str, Any]
+    device_context: Dict[str, Any]
+    processing_time: Dict[str, float] = {}
+
+class TTSRequest(BaseModel):
+    text: str
+    language: str = "en"
+    voice: str = "Elli"  # Voice name or ID (for ElevenLabs)
+    model: str = "eleven_multilingual_v2"  # Default model (for ElevenLabs)
+    provider: str = "elevenlabs"  # "elevenlabs" or "gtts"

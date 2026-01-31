@@ -5,6 +5,18 @@ This is the main entry point for the Streamlit frontend.
 Run with: streamlit run frontend/app.py
 """
 
+import sys
+from pathlib import Path
+
+# Fix path to allow importing from frontend package
+try:
+    current_file = Path(__file__).resolve()
+    project_root = current_file.parent.parent
+    if str(project_root) not in sys.path:
+        sys.path.insert(0, str(project_root))
+except Exception:
+    pass
+
 import streamlit as st
 
 # Configure Streamlit page
@@ -16,6 +28,9 @@ st.set_page_config(
 )
 
 # Initialize session state
+from frontend.utils.session_state import init_session_state
+init_session_state()
+
 if 'initialized' not in st.session_state:
     st.session_state.initialized = True
 
