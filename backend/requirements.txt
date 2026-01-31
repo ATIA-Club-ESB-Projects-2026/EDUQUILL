@@ -74,6 +74,7 @@ librosa>=0.10.1
 numpy>=1.24.0
 soundfile>=0.12.1
 gTTS>=2.5.0
+elevenlabs>=0.2.26
 transformers
 torch
 torchaudio

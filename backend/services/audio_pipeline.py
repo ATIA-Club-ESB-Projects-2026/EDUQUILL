@@ -116,10 +116,12 @@ class AudioPipeline:
                 user_state["paralinguistics"]["emotion"] = self._extract_emotion(audio, sr)
             except Exception as e:
                 print(f"Emotion extraction failed: {e}")
-                # Pass error to frontend for debugging
+                # Pass error to frontend for debugging - use schema format
                 user_state["paralinguistics"]["emotion"] = {
-                    "primary": f"Error: {str(e)}", 
-                    "confidence": 0.0
+                    "label": f"Error: {str(e)}", 
+                    "confidence": 0.0,
+                    "valence": None,
+                    "arousal": None
                 }
         else:
             print("DEBUG: Emotion disabled in config.")
@@ -128,66 +130,190 @@ class AudioPipeline:
 
     def _extract_emotion(self, audio: np.ndarray, sr: int) -> Dict[str, Any]:
         """
-        Extract emotion using HuggingFace pipeline.
+        Extract emotion using Whisper-based emotion recognition model.
+        Uses firdhokk/speech-emotion-recognition-with-openai-whisper-large-v3
+        Falls back to simpler model if Whisper model fails to load.
         """
         # Load model lazily
-        if not hasattr(self, "emotion_classifier") or self.emotion_classifier is None:
-            from transformers import pipeline
-            print("Loading Emotion Recognition model...")
-            # Using Harshit345 model: 8 emotions (Angry, Calm, Disgust, Fearful, Happy, Neutral, Sad, Surprised)
-            self.emotion_classifier = pipeline(
-                "audio-classification", 
-                model="harshit345/xlsr-wav2vec-speech-emotion-recognition"
-            )
-            print("Emotion model loaded.")
+        if not hasattr(self, "emotion_model") or self.emotion_model is None:
+            from transformers import AutoModelForAudioClassification, AutoProcessor
+            import torch
+            import os
+            from huggingface_hub import snapshot_download
+            
+            print("Loading Whisper-based Emotion Recognition model...")
+            model_name = "firdhokk/speech-emotion-recognition-with-openai-whisper-large-v3"
+            
+            try:
+                # 1. Try loading from local cache first (fastest, offline-friendly)
+                print("Attempting to load emotion model from local cache...")
+                self.emotion_model = AutoModelForAudioClassification.from_pretrained(
+                    model_name,
+                    trust_remote_code=True,
+                    local_files_only=True
+                )
+                self.emotion_processor = AutoProcessor.from_pretrained(
+                    model_name,
+                    trust_remote_code=True,
+                    local_files_only=True
+                )
+                self.emotion_model.eval()
+                print("Whisper emotion model loaded from local cache.")
+            
+            except Exception as e_local:
+                print(f"Local load failed (expected if first run): {e_local}")
+                try:
+                    # 2. If not local, try standard load (checks online, downloads if missing)
+                    print("Downloading/Loading emotion model from Hub...")
+                    self.emotion_model = AutoModelForAudioClassification.from_pretrained(
+                        model_name,
+                        trust_remote_code=True,
+                        local_files_only=False
+                    )
+                    self.emotion_processor = AutoProcessor.from_pretrained(
+                        model_name,
+                        trust_remote_code=True,
+                        local_files_only=False
+                    )
+                    self.emotion_model.eval()
+                    print("Whisper emotion model loaded successfully.")
+                except Exception as e_remote:
+                    print(f"Failed to load Whisper emotion model: {e_remote}")
+                    print("Falling back to simpler emotion recognition model...")
+                    
+                    # Fallback to the original wav2vec model (logic continues below if this block ends)
+                    # We purposely removed the cache clearing/force_download logic 
+                    # as it causes the 're-install every time' issue user reported.
+                    self.emotion_model = None 
+                    # Raise or let it fall through to the fallback check below
+                    
+                    # Fallback to the original wav2vec model
+                    try:
+                        from transformers import pipeline
+                        self.emotion_classifier = pipeline(
+                            "audio-classification", 
+                            model="harshit345/xlsr-wav2vec-speech-emotion-recognition"
+                        )
+                        self.emotion_model = None  # Mark that we're using pipeline instead
+                        print("Fallback emotion model (wav2vec) loaded.")
+                    except Exception as e3:
+                        print(f"Failed to load fallback model: {e3}")
+                        return {
+                            "label": f"Model loading failed: {str(e3)}",
+                            "confidence": 0.0,
+                            "valence": None,
+                            "arousal": None
+                        }
 
         # Run inference
+        predictions = []
         try:
             # Ensure audio is float32
             if audio.dtype != np.float32:
                 audio = audio.astype(np.float32)
+            
+            # Check audio length - need at least some audio
+            if len(audio) < 1000:  # Less than ~0.06 seconds at 16kHz
+                print("DEBUG: Audio too short for emotion detection")
+                return {
+                    "label": None,
+                    "confidence": 0.0,
+                    "valence": None,
+                    "arousal": None
+                }
+            
+            # Use fallback pipeline if Whisper model failed to load
+            if hasattr(self, "emotion_classifier") and self.emotion_classifier is not None:
+                # Use wav2vec fallback model
+                print("Using fallback wav2vec emotion model")
+                predictions_raw = self.emotion_classifier(audio, top_k=3)
+                predictions = [
+                    {
+                        "label": p['label'],
+                        "score": p['score']
+                    }
+                    for p in predictions_raw
+                ]
+                print(f"DEBUG: Emotion Predictions Raw (fallback): {predictions}")
+            else:
+                # Use Whisper model
+                # Resample if needed (Whisper models typically expect 16kHz)
+                if sr != 16000:
+                    audio = librosa.resample(audio, orig_sr=sr, target_sr=16000)
+                    sr = 16000
 
-            predictions = self.emotion_classifier(audio, top_k=3)
-            print(f"DEBUG: Emotion Predictions Raw: {predictions}")
+                # Process audio with Whisper processor
+                inputs = self.emotion_processor(audio, sampling_rate=sr, return_tensors="pt")
+                
+                # Run inference
+                import torch
+                with torch.no_grad():
+                    logits = self.emotion_model(**inputs).logits
+                
+                # Get probabilities using softmax
+                probabilities = torch.nn.functional.softmax(logits, dim=-1)
+                
+                # Get top 3 predictions
+                top_k = 3
+                top_probs, top_indices = torch.topk(probabilities[0], k=top_k)
+                
+                # Map indices to labels
+                id2label = self.emotion_model.config.id2label
+                predictions = [
+                    {
+                        "label": id2label[idx.item()],
+                        "score": prob.item()
+                    }
+                    for prob, idx in zip(top_probs, top_indices)
+                ]
+                
+                print(f"DEBUG: Emotion Predictions Raw (Whisper): {predictions}")
         except Exception as e:
-            print(f"DEBUG: Pipeline Inference Error: {e}")
-            raise e
+            print(f"DEBUG: Emotion Inference Error: {e}")
+            import traceback
+            traceback.print_exc()
+            # Return error format instead of raising
+            return {
+                "label": f"Error: {str(e)}",
+                "confidence": 0.0,
+                "valence": None,
+                "arousal": None
+            }
         
         # Structure: [{'score': 0.9, 'label': 'neu'}, ...]
         if not predictions:
             print("DEBUG: Predictions were empty")
             return {
-                "primary": "Debug: Empty Preds",
+                "label": None,
                 "confidence": 0.0,
-                "all_scores": {}
+                "valence": None,
+                "arousal": None
             }
         
-        # Map labels (Harshit345 labels are usually capitalized or specific)
-        # raw labels: "angry", "calm", "disgust", "fearful", "happy", "neutral", "sad", "surprised"
+        # Map labels (Whisper model labels: Angry, Disgust, Fearful, Happy, Neutral, Sad, Surprised)
+        # Also handles wav2vec fallback labels: angry, calm, disgust, fearful, happy, neutral, sad, surprised
         label_map = {
-            "fearful": "afraid", # User requested "afraid"
+            "fearful": "afraid",  # User requested "afraid"
             "disgust": "disgusted",
             "surprised": "surprised",
-            "calm": "calm",
             "angry": "angry",
             "happy": "happy",
             "sad": "sad",
-            "neutral": "neutral"
+            "neutral": "neutral",
+            "calm": "calm"  # From wav2vec fallback
         }
         
         top_label = predictions[0]['label']
         # Normalize to lowercase comparison
         mapped_label = label_map.get(top_label.lower(), top_label)
         
-        mapped_predictions = {
-            label_map.get(p['label'].lower(), p['label']): p['score'] 
-            for p in predictions
-        }
-            
+        # Return format matching the schema: label, confidence, valence, arousal
+        # Note: Whisper emotion model doesn't provide valence/arousal, so we set them to None
         return {
-            "primary": mapped_label,
-            "confidence": predictions[0]['score'],
-            "all_scores": mapped_predictions
+            "label": mapped_label,
+            "confidence": float(predictions[0]['score']),
+            "valence": None,  # Not provided by Whisper emotion model
+            "arousal": None  # Not provided by Whisper emotion model
         }
 
     def _extract_prosody(self, y: np.ndarray, sr: int) -> Dict[str, float]:

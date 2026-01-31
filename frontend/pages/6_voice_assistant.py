@@ -35,6 +35,43 @@ with st.sidebar:
     
     if mode == "Local (Hands-Free)":
         st.warning("⚠️ For Barge-In: Use HEADPHONES to avoid the AI hearing itself (Echo)!")
+    
+    st.divider()
+    st.subheader("Text-to-Speech Settings")
+    
+    # Initialize TTS settings if not already set
+    if "tts_provider" not in st.session_state:
+        st.session_state.tts_provider = "ElevenLabs (Premium)"
+    if "elevenlabs_voice" not in st.session_state:
+        st.session_state.elevenlabs_voice = "Elli"
+    
+    # TTS Provider Selection
+    current_provider_index = 0 if st.session_state.get("tts_provider", "ElevenLabs (Premium)") == "ElevenLabs (Premium)" else 1
+    tts_provider = st.radio(
+        "TTS Provider",
+        ["ElevenLabs (Premium)", "gTTS (Basic)"],
+        index=current_provider_index,
+        help="ElevenLabs: High-quality voices, requires API key. gTTS: Free but basic quality.",
+        key="tts_provider_radio"
+    )
+    st.session_state.tts_provider = tts_provider
+    
+    # Voice selection for ElevenLabs
+    if tts_provider == "ElevenLabs (Premium)":
+        voice_options = ["Elli", "Rachel", "Adam", "Antoni", "Bella", "Josh", "Arnold", "Sam"]
+        current_voice = st.session_state.get("elevenlabs_voice", "Elli")
+        current_index = voice_options.index(current_voice) if current_voice in voice_options else 0
+        elevenlabs_voice = st.selectbox(
+            "Voice",
+            voice_options,
+            index=current_index,
+            help="Select an ElevenLabs voice",
+            key="elevenlabs_voice_select"
+        )
+        st.session_state.elevenlabs_voice = elevenlabs_voice
+    else:
+        elevenlabs_voice = "Elli"  # Default, won't be used for gTTS
+        st.session_state.elevenlabs_voice = elevenlabs_voice
 
 # Session State Initialization
 if "voice_history" not in st.session_state:
@@ -92,22 +129,17 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
 
             # Get Emotion
             emotion_data = voice_data.get("paralinguistics", {}).get("emotion")
-            detected_emotion = emotion_data.get("primary") if emotion_data else None
+            # Use 'label' instead of 'primary' to match schema
+            detected_emotion = emotion_data.get("label") if emotion_data else None
+            emotion_confidence = emotion_data.get("confidence", 0.0) if emotion_data else 0.0
             
-            if detected_emotion:
+            if detected_emotion and detected_emotion != "None" and not detected_emotion.startswith("Error"):
                 # Show inside status
-                status.write(f"🎭 Emotion: **{detected_emotion}** ({int(emotion_data['confidence']*100)}%)")
+                status.write(f"🎭 Emotion: **{detected_emotion}** ({int(emotion_confidence*100)}%)")
                 # Also save to session state for persistent display if needed
-                st.session_state.last_emotion = f"{detected_emotion} ({int(emotion_data['confidence']*100)}%)"
-                
-                # Immediate Chart
-                all_scores = emotion_data.get('all_scores')
-                if all_scores:
-                    import pandas as pd
-                    chart_data = pd.DataFrame.from_dict(all_scores, orient='index', columns=['Confidence'])
-                    st.bar_chart(chart_data)
+                st.session_state.last_emotion = f"{detected_emotion} ({int(emotion_confidence*100)}%)"
             else:
-                status.write("⚠️ Emotion: None (Check backend logs)")
+                status.write("⚠️ Emotion: None or not detected")
 
             # 2. CHAT RESPONSE (RAG)
             status.write("🧠 Thinking...")
@@ -131,7 +163,14 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
 
             # 3. TEXT TO SPEECH (TTS)
             status.write("🗣️ Synthesizing speech...")
-            tts_payload = {"text": answer_text, "language": "en"}
+            # Determine provider from session state
+            provider = "elevenlabs" if st.session_state.tts_provider == "ElevenLabs (Premium)" else "gtts"
+            tts_payload = {
+                "text": answer_text, 
+                "language": "en",
+                "provider": provider,
+                "voice": st.session_state.elevenlabs_voice if provider == "elevenlabs" else "Elli"
+            }
             tts_response = requests.post(f"{API_URL}/voice/synthesize", json=tts_payload)
             
             if tts_response.status_code != 200:
@@ -387,17 +426,15 @@ with col2:
         metrics = latest.get('metrics', {})
         emotion_data = metrics.get("emotion")
         if isinstance(emotion_data, dict):
-            pri = emotion_data.get('primary', 'Unknown')
+            # Use 'label' instead of 'primary' to match schema
+            emotion_label = emotion_data.get('label', 'Unknown')
             conf = emotion_data.get('confidence', 0.0)
-            st.metric("Detected Emotion", f"{pri.title()} ({int(conf*100)}%)")
             
-            # Multi-Emotion Chart
-            all_scores = emotion_data.get('all_scores')
-            if all_scores:
-                import pandas as pd
-                st.caption("Emotion Profile")
-                chart_data = pd.DataFrame.from_dict(all_scores, orient='index', columns=['Confidence'])
-                st.bar_chart(chart_data)
+            # Only show if we have a valid emotion label
+            if emotion_label and emotion_label != "None" and not str(emotion_label).startswith("Error"):
+                st.metric("Detected Emotion", f"{str(emotion_label).title()} ({int(conf*100)}%)")
+            else:
+                st.metric("Detected Emotion", f"Unknown ({int(conf*100)}%)")
                 
         elif emotion_data:
             st.metric("Detected Emotion", str(emotion_data))
