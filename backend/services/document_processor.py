@@ -99,18 +99,30 @@ class DocumentProcessor:
         overlap: int = 50
     ) -> List[str]:
         """
-        Load PDF and split into chunks using LangChain.
+        Load PDF or text file and split into chunks using LangChain.
         
         Args:
-            file_path: Path to PDF file
+            file_path: Path to PDF or text file
             chunk_size: Size of each chunk
             overlap: Overlap between chunks
             
         Returns:
             List of text chunks
         """
-        loader = PyPDFLoader(file_path)
-        documents = loader.load()
+        path = Path(file_path)
+        file_type = path.suffix.lower().lstrip('.')
+        
+        if file_type == 'pdf':
+            loader = PyPDFLoader(file_path)
+            documents = loader.load()
+        elif file_type in ['txt', 'md']:
+            # For text files, create document manually
+            from langchain_core.documents import Document
+            with open(file_path, 'r', encoding='utf-8') as f:
+                text = f.read()
+            documents = [Document(page_content=text, metadata={"source": file_path})]
+        else:
+            raise ValueError(f"Unsupported file type: {file_type}")
         
         # Use LangChain's RecursiveCharacterTextSplitter
         text_splitter = RecursiveCharacterTextSplitter(
@@ -124,7 +136,7 @@ class DocumentProcessor:
         return [chunk.page_content for chunk in chunks]
 
 
-def ingest_document(file_path: str, doc_id: str, title: str) -> None:
+def ingest_document(file_path: str, doc_id: str, title: str) -> int:
     """
     Ingest document into vector store.
     
@@ -135,6 +147,9 @@ def ingest_document(file_path: str, doc_id: str, title: str) -> None:
         file_path: Path to the document file
         doc_id: Unique document ID
         title: Document title
+        
+    Returns:
+        Number of chunks created
     """
     from backend.services.vector_store import VectorStore
     
@@ -150,3 +165,5 @@ def ingest_document(file_path: str, doc_id: str, title: str) -> None:
     # Add to vector store
     store = VectorStore()
     store.add_chunks(doc_id=doc_id, chunks=chunks, metadatas=metadatas)
+    
+    return len(chunks)

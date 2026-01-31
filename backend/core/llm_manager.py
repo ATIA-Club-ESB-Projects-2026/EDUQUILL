@@ -9,6 +9,16 @@ from typing import List, Literal, Optional
 import asyncio
 import os
 
+# Default settings
+DEFAULT_MODEL = "llama-3.1-8b-instant"
+DEFAULT_PROVIDER = "groq"
+DEFAULT_GROQ_API_KEY = "REDACTED_KEY"
+
+
+def get_groq_api_key() -> str:
+    """Get the Groq API key from environment or default."""
+    return os.getenv("GROQ_API_KEY", DEFAULT_GROQ_API_KEY)
+
 try:
     from langchain_community.chat_models import ChatOllama
 except ImportError:

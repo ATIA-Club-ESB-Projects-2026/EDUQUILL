@@ -83,6 +83,10 @@ EduQuill is a comprehensive AI-powered educational platform designed to streamli
 - **Exam Integration**: Optimize study time around test dates
 - **Progress Adaptation**: Dynamic adjustments based on performance
 - **Resource Recommendations**: Curated learning materials from open educational APIs
+- **OR-Tools Optimization**: Constraint-based scheduling using Google OR-Tools
+- **Automatic Breaks**: 10-minute breaks between study sessions
+- **Syllabus Upload**: Upload PDF/TXT syllabus to auto-extract chapters
+- **Colorful Schedule**: Each topic gets a unique color for easy visualization
 
 ---
 
@@ -125,11 +129,12 @@ EduQuill is a comprehensive AI-powered educational platform designed to streamli
 | **Framework** | FastAPI | High-performance REST API |
 | **RAG Engine** | Haystack / LangChain | Document retrieval and processing |
 | **LLM** | Ollama (Llama 3, Mistral, Gemma) | Local inference |
-| **LLM API** | Groq API | Fast cloud-based inference |
+| **LLM API** | Groq API (llama-3.1-8b-instant) | Fast cloud-based inference |
 | **Vector DB** | ChromaDB / FAISS | Embedding storage and similarity search |
 | **Translation** | MarianMT / M2M100 / NLLB | Multilingual support |
 | **Database** | PostgreSQL | Persistent data storage |
 | **Cache** | Redis | Session and query caching |
+| **Scheduler** | Google OR-Tools | Constraint-based schedule optimization |
 
 ### Frontend
 | Component | Technology | Purpose |

@@ -24,6 +24,7 @@ class DocumentUploadResponse(BaseModel):
     doc_id: str = Field(..., description="Unique document ID")
     filename: str = Field(..., description="Original filename")
     message: str = Field(default="Document uploaded successfully", description="Status message")
+    topics: Optional[List[dict]] = Field(default=None, description="Extracted topics/chapters from syllabus")
 
 
 class DocumentMetadata(BaseModel):
