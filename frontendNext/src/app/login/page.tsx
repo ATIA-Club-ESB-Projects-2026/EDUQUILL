@@ -1,16 +1,11 @@
 "use client";
 
-import AppShell from "@/components/eduquill/AppShell";
-import PageHeader from "@/components/eduquill/PageHeader";
 import Notice from "@/components/eduquill/Notice";
+import TemplateShell from "@/components/eduquill/TemplateShell";
 
 export default function LoginPage() {
   return (
-    <AppShell>
-      <PageHeader
-        title="Login"
-        subtitle="Authentication endpoints are not implemented yet."
-      />
+    <TemplateShell title="Login">
       <div className="eduquill-card">
         <div className="eduquill-section-title">Sign in</div>
         <div className="eduquill-grid two">
@@ -55,6 +50,6 @@ export default function LoginPage() {
           />
         </div>
       </div>
-    </AppShell>
+    </TemplateShell>
   );
 }

@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
-import AppShell from "@/components/eduquill/AppShell";
-import PageHeader from "@/components/eduquill/PageHeader";
 import LoadingState from "@/components/eduquill/LoadingState";
+import TemplateShell from "@/components/eduquill/TemplateShell";
 import {
   chatQuery,
   clearChatHistory,
@@ -100,16 +99,18 @@ export default function ChatPage() {
   };
 
   return (
-    <AppShell>
-      <PageHeader
-        title="EduQuill AI Chat"
-        subtitle="Ask questions about your uploaded course materials."
-        actions={
+    <TemplateShell title="Chat">
+      <div className="eduquill-card" style={{ marginBottom: "18px" }}>
+        <div className="eduquill-section-title">EduQuill AI Chat</div>
+        <div className="eduquill-muted">
+          Ask questions about your uploaded course materials.
+        </div>
+        <div className="eduquill-action-row" style={{ marginTop: "12px" }}>
           <button className="btn btn-outline-secondary" onClick={handleClear}>
             Clear chat
           </button>
-        }
-      />
+        </div>
+      </div>
 
       <div className="eduquill-grid two">
         <div className="eduquill-card">
@@ -291,6 +292,6 @@ export default function ChatPage() {
           )}
         </div>
       </div>
-    </AppShell>
+    </TemplateShell>
   );
 }

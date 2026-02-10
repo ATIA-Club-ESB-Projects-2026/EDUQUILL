@@ -18,14 +18,7 @@ class ProsodyData(BaseModel):
     energy_db: float
     pause_ratio: float
 
-class EmotionData(BaseModel):
-    label: Optional[str] = None
-    valence: Optional[float] = None
-    arousal: Optional[float] = None
-    confidence: Optional[float] = None
-
 class Paralinguistics(BaseModel):
-    emotion: Optional[EmotionData] = None
     prosody: Optional[ProsodyData] = None
 
 class SpeakerData(BaseModel):

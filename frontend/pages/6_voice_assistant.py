@@ -130,7 +130,6 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
         with st.status("Conversing with Agent...", expanded=True) as status:
             # Prepare settings
             session_id = "streamlit_user"
-            enable_emotion = st.session_state.get("enable_emotion_detection", True)
             provider = "elevenlabs" if st.session_state.tts_provider == "ElevenLabs (Premium)" else "gtts"
             voice = st.session_state.elevenlabs_voice if provider == "elevenlabs" else "Elli"
             
@@ -139,7 +138,6 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
             result = VoiceManager.converse(
                 audio_bytes=audio_bytes,
                 session_id=session_id,
-                enable_emotion=enable_emotion,
                 tts_provider=provider,
                 voice=voice
             )
@@ -154,20 +152,12 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
             user_text = result.get("user_text", "")
             assistant_text = result.get("assistant_text", "")
             metrics = result.get("metrics", {})
+            paralinguistics = result.get("paralinguistics", {})
             audio_response = result.get("audio_response")
             
             # Display Progress
             status.write(f"📝 You: \"{user_text}\"")
             status.write(f"🤖 AI: \"{assistant_text}\"")
-            
-            # Emotion Display
-            paralinguistics = result.get("paralinguistics", {})
-            emotion_data = paralinguistics.get("emotion", {})
-            detected_emotion = emotion_data.get("label")
-            confidence = emotion_data.get("confidence", 0.0)
-            
-            if detected_emotion and detected_emotion != "None":
-                status.write(f"🎭 Emotion: **{detected_emotion}** ({int(confidence*100)}%)")
             
             status.update(label="Done!", state="complete", expanded=False)
             
@@ -175,7 +165,7 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
             final_metrics = {
                 "ASR": f"{metrics.get('asr', 0):.0f}ms",
                 "RAG": f"{metrics.get('rag', 0):.0f}ms",
-                "Emotion": f"{metrics.get('emotion', 0):.0f}ms",
+                "Prosody": f"{metrics.get('prosody', 0):.0f}ms",
                 "TTS": f"{metrics.get('tts', 0):.0f}ms",
                 "Total Agent": f"{metrics.get('total_conversation', 0):.0f}ms",
             }
@@ -327,24 +317,14 @@ with col2:
         # Performance Metrics
         with st.expander("⏱️ Performance Metrics", expanded=True):
             timings = latest.get("timing", {})
-            m1, m2, m3 = st.columns(3)
+            m1, m2, m3, m4 = st.columns(4)
             m1.metric("ASR", timings.get("ASR", "0ms"))
-            m2.metric("Emotion", timings.get("Emotion", "0ms"))
-            m3.metric("TTS", timings.get("TTS", "0ms"))
+            m2.metric("Prosody", timings.get("Prosody", "0ms"))
+            m3.metric("RAG", timings.get("RAG", "0ms"))
+            m4.metric("TTS", timings.get("TTS", "0ms"))
             
-            st.caption(f"Total Round Trip: {timings.get('Round Trip', '0ms')}")
+            st.caption(f"Total Agent: {timings.get('Total Agent', '0ms')}")
 
-        # Emotion Metrics
-        st.caption("Emotion Analysis:")
-        metrics = latest.get('metrics', {})
-        emotion_data = metrics.get("emotion", {})
-        
-        if isinstance(emotion_data, dict):
-            label = emotion_data.get('label', 'Unknown')
-            conf = emotion_data.get('confidence', 0.0)
-            if label and label != "None":
-                st.metric("Detected Emotion", f"{str(label).title()} ({int(conf*100)}%)")
-        
         st.divider()
         st.write("History:")
         for item in st.session_state.voice_history[1:]:

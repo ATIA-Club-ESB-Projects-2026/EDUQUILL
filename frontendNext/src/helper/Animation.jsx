@@ -7,8 +7,11 @@ const Animation = () => {
   useEffect(() => {
     if (typeof window !== "undefined") {
       // Import WOW.js dynamically to ensure it runs only on the client side
-      import("wowjs").then((WOW) => {
-        const wow = new WOW.WOW({
+      import("wowjs").then(() => {
+        const WowConstructor =
+          typeof window !== "undefined" ? window.WOW : undefined;
+        if (typeof WowConstructor !== "function") return;
+        const wow = new WowConstructor({
           boxClass: "wow", // Class name for animations
           animateClass: "animate__animated", // Animation CSS class
           offset: 0, // Trigger animations when elements are in view

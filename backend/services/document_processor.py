@@ -136,17 +136,21 @@ def ingest_document(file_path: str, doc_id: str, title: str) -> None:
         doc_id: Unique document ID
         title: Document title
     """
-    from backend.services.vector_store import VectorStore
-    
+    from backend.services.rag_fast import ingest_docs
+
     processor = DocumentProcessor()
-    chunks = processor.pdf_to_chunks(file_path)
-    
-    # Prepare metadatas
-    metadatas: List[Dict] = [
-        {"doc_id": doc_id, "title": title, "chunk_index": i}
-        for i in range(len(chunks))
-    ]
-    
-    # Add to vector store
-    store = VectorStore()
-    store.add_chunks(doc_id=doc_id, chunks=chunks, metadatas=metadatas)
+    processed = processor.process_document(file_path)
+
+    ingest_docs(
+        [
+            {
+                "id": doc_id,
+                "text": processed.get("text", ""),
+                "metadata": {
+                    "doc_id": doc_id,
+                    "title": title,
+                    **processed.get("metadata", {}),
+                },
+            }
+        ]
+    )

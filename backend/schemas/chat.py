@@ -18,7 +18,6 @@ class ChatRequest(BaseModel):
     provider_type: Literal["ollama", "groq"] = Field(default="ollama", description="LLM provider")
     api_key: Optional[str] = Field(None, description="API key for cloud providers")
     include_sources: bool = Field(default=True, description="Whether to include source citations")
-    emotion: Optional[str] = Field(None, description="Detected user emotion (e.g. happy, sad)")
 
 
 class ChatResponseSource(BaseModel):

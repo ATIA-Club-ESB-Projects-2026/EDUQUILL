@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import useSWR from "swr";
-import AppShell from "@/components/eduquill/AppShell";
-import PageHeader from "@/components/eduquill/PageHeader";
 import LoadingState from "@/components/eduquill/LoadingState";
+import TemplateShell from "@/components/eduquill/TemplateShell";
 import {
   deleteDocument,
   healthCheck,
@@ -57,11 +56,13 @@ export default function DocumentsPage() {
   };
 
   return (
-    <AppShell>
-      <PageHeader
-        title="Document Management"
-        subtitle="Upload and manage PDF documents for the knowledge base."
-      />
+    <TemplateShell title="Documents">
+      <div className="eduquill-card" style={{ marginBottom: "18px" }}>
+        <div className="eduquill-section-title">Document Management</div>
+        <div className="eduquill-muted">
+          Upload and manage PDF documents for the knowledge base.
+        </div>
+      </div>
 
       <div className="eduquill-grid two">
         <div>
@@ -155,6 +156,6 @@ export default function DocumentsPage() {
           <li>For best results, upload text-based PDFs.</li>
         </ul>
       </div>
-    </AppShell>
+    </TemplateShell>
   );
 }

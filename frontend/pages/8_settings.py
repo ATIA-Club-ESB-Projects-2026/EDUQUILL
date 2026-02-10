@@ -155,22 +155,6 @@ st.caption(f"Session ID: {st.session_state.get('session_id', 'Unknown')}")
 #             # Update password
 #             pass
 
-# Voice Assistant Settings
-st.subheader("🎤 Voice Assistant Settings")
-
-from frontend.utils.session_state import persist_state_key
-
-def on_emotion_change():
-    persist_state_key("enable_emotion_detection")
-
-enable_emotion = st.toggle(
-    "Enable Emotion Detection", 
-    value=st.session_state.get("enable_emotion_detection", True),
-    help="Allow the AI to analyze your voice tone and adapt responses accordingly.",
-    key="enable_emotion_detection",
-    on_change=on_emotion_change
-)
-
 # TODO: Usage Statistics
 # st.subheader("📊 Usage Statistics")
 # # Display API usage, tokens consumed, etc.

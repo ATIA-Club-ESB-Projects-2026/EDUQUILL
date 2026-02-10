@@ -46,7 +46,6 @@ def init_session_state():
         'user_info': None,
         'chat_history': [],
         'current_session_id': None,
-        'enable_emotion_detection': True, # Default enabled
         # Voice Settings
         'tts_provider': "ElevenLabs (Premium)",
         'elevenlabs_voice': "Elli",

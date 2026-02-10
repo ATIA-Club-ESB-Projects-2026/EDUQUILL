@@ -115,11 +115,20 @@ async def _synthesize_elevenlabs(payload: TTSRequest):
         # Method 1: Try text_to_speech service (most common in newer SDKs)
         if hasattr(elevenlabs_client, 'text_to_speech'):
             try:
-                audio_result = elevenlabs_client.text_to_speech.convert(
-                    voice_id=voice_id,
-                    text=payload.text,
-                    model_id=payload.model
-                )
+                try:
+                    audio_result = elevenlabs_client.text_to_speech.convert(
+                        voice_id=voice_id,
+                        text=payload.text,
+                        model_id=payload.model,
+                        optimize_streaming_latency=3,
+                        output_format="mp3_44100_96",
+                    )
+                except TypeError:
+                    audio_result = elevenlabs_client.text_to_speech.convert(
+                        voice_id=voice_id,
+                        text=payload.text,
+                        model_id=payload.model
+                    )
             except Exception as e:
                 print(f"Method 1 (text_to_speech) failed: {e}")
                 audio_result = None
@@ -127,11 +136,20 @@ async def _synthesize_elevenlabs(payload: TTSRequest):
         # Method 2: Try generate method directly on client
         if audio_result is None and hasattr(elevenlabs_client, 'generate'):
             try:
-                audio_result = elevenlabs_client.generate(
-                    text=payload.text,
-                    voice=voice_id,
-                    model=payload.model
-                )
+                try:
+                    audio_result = elevenlabs_client.generate(
+                        text=payload.text,
+                        voice=voice_id,
+                        model=payload.model,
+                        optimize_streaming_latency=3,
+                        output_format="mp3_44100_96",
+                    )
+                except TypeError:
+                    audio_result = elevenlabs_client.generate(
+                        text=payload.text,
+                        voice=voice_id,
+                        model=payload.model
+                    )
             except Exception as e:
                 print(f"Method 2 (generate) failed: {e}")
                 audio_result = None
@@ -140,11 +158,20 @@ async def _synthesize_elevenlabs(payload: TTSRequest):
         if audio_result is None and hasattr(elevenlabs_client, 'voices'):
             try:
                 # Use text_to_speech via voices
-                audio_result = elevenlabs_client.text_to_speech.convert(
-                    voice_id=voice_id,
-                    text=payload.text,
-                    model_id=payload.model
-                )
+                try:
+                    audio_result = elevenlabs_client.text_to_speech.convert(
+                        voice_id=voice_id,
+                        text=payload.text,
+                        model_id=payload.model,
+                        optimize_streaming_latency=3,
+                        output_format="mp3_44100_96",
+                    )
+                except TypeError:
+                    audio_result = elevenlabs_client.text_to_speech.convert(
+                        voice_id=voice_id,
+                        text=payload.text,
+                        model_id=payload.model
+                    )
             except Exception as e:
                 print(f"Method 3 (voices) failed: {e}")
                 audio_result = None
@@ -160,7 +187,9 @@ async def _synthesize_elevenlabs(payload: TTSRequest):
             }
             data = {
                 "text": payload.text,
-                "model_id": payload.model
+                "model_id": payload.model,
+                "optimize_streaming_latency": 3,
+                "output_format": "mp3_44100_96",
             }
             try:
                 with httpx.Client() as client:

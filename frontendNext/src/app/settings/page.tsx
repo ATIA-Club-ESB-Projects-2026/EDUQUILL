@@ -1,7 +1,6 @@
 "use client";
 
-import AppShell from "@/components/eduquill/AppShell";
-import PageHeader from "@/components/eduquill/PageHeader";
+import TemplateShell from "@/components/eduquill/TemplateShell";
 import { getModelOptions } from "@/lib/utils";
 import { useSettings } from "@/lib/settings";
 
@@ -10,11 +9,13 @@ export default function SettingsPage() {
   const modelOptions = getModelOptions(settings.chatProvider);
 
   return (
-    <AppShell>
-      <PageHeader
-        title="Settings"
-        subtitle="Customize your EduQuill experience."
-      />
+    <TemplateShell title="Settings">
+      <div className="eduquill-card" style={{ marginBottom: "18px" }}>
+        <div className="eduquill-section-title">Settings</div>
+        <div className="eduquill-muted">
+          Customize your EduQuill experience.
+        </div>
+      </div>
 
       <div className="eduquill-grid two">
         <div className="eduquill-card">
@@ -82,22 +83,8 @@ export default function SettingsPage() {
 
         <div className="eduquill-card">
           <div className="eduquill-section-title">Voice Assistant</div>
-          <div className="form-check form-switch" style={{ marginTop: "12px" }}>
-            <input
-              className="form-check-input"
-              type="checkbox"
-              id="emotion-toggle"
-              checked={settings.enableEmotion}
-              onChange={(event) =>
-                updateSettings({ enableEmotion: event.target.checked })
-              }
-            />
-            <label className="form-check-label" htmlFor="emotion-toggle">
-              Enable emotion detection
-            </label>
-          </div>
           <div className="eduquill-muted" style={{ marginTop: "8px" }}>
-            When enabled, the voice pipeline analyzes tone and emotion.
+            Hands-free mode records once and stops after the reply plays.
           </div>
         </div>
       </div>
@@ -109,6 +96,6 @@ export default function SettingsPage() {
           added in a future release.
         </div>
       </div>
-    </AppShell>
+    </TemplateShell>
   );
 }

@@ -40,40 +40,31 @@ class TestVoicePipeline(unittest.TestCase):
         # Force inject mock model to avoid loading
         pipeline.asr_model = mock_asr_instance
         
-        # Mock emotion extraction to test orchestration first
-        with patch.object(pipeline, '_extract_emotion', return_value={
-            "label": "happy", 
-            "confidence": 0.95, 
-            "valence": None, 
-            "arousal": None
-        }) as mock_emotion:
+        # Mock prosody
+        with patch.object(pipeline, '_extract_prosody', return_value={
+            "speech_rate_wps": 0.0,
+            "pitch_mean_hz": 440.0,
+            "pitch_range_hz": 100.0,
+            "energy_db": -10.0,
+            "pause_ratio": 0.1
+        }) as mock_prosody:
             
-            # Mock prosody
-            with patch.object(pipeline, '_extract_prosody', return_value={
-                "speech_rate_wps": 0.0,
-                "pitch_mean_hz": 440.0,
-                "pitch_range_hz": 100.0,
-                "energy_db": -10.0,
-                "pause_ratio": 0.1
-            }) as mock_prosody:
-                
-                cfg = AudioConfig(enable_emotion=True, enable_prosody=True)
-                audio_data = np.zeros(16000, dtype=np.float32)
-                
-                # Run Pipeline
-                result = pipeline.build_user_state(audio_data, 16000, "test_session", cfg)
-                
-                print("\n[TEST] Pipeline Output:", result)
-                
-                # Verify Schema
-                try:
-                    VoiceProcessResponse(**result)
-                    print("[TEST] Schema Validation: PASSED")
-                except Exception as e:
-                    self.fail(f"Schema Validation FAILED: {e}")
-                
-                self.assertEqual(result['text'], "Hello world")
-                self.assertEqual(result['paralinguistics']['emotion']['label'], "happy")
+            cfg = AudioConfig(enable_prosody=True)
+            audio_data = np.zeros(16000, dtype=np.float32)
+            
+            # Run Pipeline
+            result = pipeline.build_user_state(audio_data, 16000, "test_session", cfg)
+            
+            print("\n[TEST] Pipeline Output:", result)
+            
+            # Verify Schema
+            try:
+                VoiceProcessResponse(**result)
+                print("[TEST] Schema Validation: PASSED")
+            except Exception as e:
+                self.fail(f"Schema Validation FAILED: {e}")
+            
+            self.assertEqual(result['text'], "Hello world")
 
 if __name__ == '__main__':
     unittest.main()

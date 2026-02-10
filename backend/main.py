@@ -9,6 +9,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import chat, documents, voice
+from backend.services.rag_fast import init_rag
+
+# Load .env if available (keep optional to avoid hard dependency).
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -39,6 +47,9 @@ app.add_middleware(
 app.include_router(chat.router, prefix="/api/v1", tags=["chat"])
 app.include_router(documents.router, prefix="/api/v1", tags=["documents"])
 app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
+
+# Initialize RAG components once at startup
+init_rag()
 
 
 @app.get("/")

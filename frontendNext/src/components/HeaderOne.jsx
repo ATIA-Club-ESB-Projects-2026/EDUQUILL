@@ -64,13 +64,15 @@ const HeaderOne = () => {
   };
 
   const menuItems = [
+    { href: "/", label: "Home" },
     {
-      label: "Home",
+      label: "EduQuill",
       links: [
-        { href: "/", label: "Home LMS" },
-        { href: "/index-2", label: "Home Online Course" },
-        { href: "/index-3", label: "Home University" },
-        { href: "/index-4", label: "Home Tutor" },
+        { href: "/chat", label: "Chat" },
+        { href: "/documents", label: "Documents" },
+        { href: "/voice", label: "Voice Assistant" },
+        { href: "/settings", label: "Settings" },
+        { href: "/login", label: "Login" },
       ],
     },
     {
@@ -230,7 +232,7 @@ const HeaderOne = () => {
                 </button>
               </form>
               <Link
-                href='sign-in'
+                href='/login'
                 className='info-action w-52 h-52 bg-main-25 hover-bg-main-600 border border-neutral-30 rounded-circle flex-center text-2xl text-neutral-500 hover-text-white hover-border-main-600'
               >
                 <i className='ph ph-user-circle' />

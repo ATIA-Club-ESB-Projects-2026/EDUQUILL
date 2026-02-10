@@ -7,12 +7,11 @@ The **EduQuill Voice Assistant** is a real-time conversational interface for the
 - **Dual Modes**: 
   - **Browser Mode**: Generic/safe mode. Works in any browser (Chrome, Edge, etc.). Push-to-talk interaction.
   - **Local (Hands-Free) Mode**: Runs on the server machine. Supports continuous conversation with "barge-in" (interruption) capabilities.
-- **Emotion Detection**: analyzes the user's voice tone (e.g., Happy, Sad, Afraid) using Whisper-based models to adapt the AI's response.
 - **Speech-to-Text (ASR)**: Powered by `faster-whisper` (int8 quantized) for low-latency transcription.
 - **Text-to-Speech (TTS)**: 
   - **ElevenLabs**: High-quality, emotive voices (Requires API Key).
   - **gTTS**: Basic, free fallback.
-- **Performance Metrics**: Real-time display of execution times for ASR, Emotion, and TTS processing.
+- **Performance Metrics**: Real-time display of execution times for ASR, prosody, RAG, and TTS processing.
 
 ## 🚀 Setup
 
@@ -50,7 +49,6 @@ ELEVENLABS_API_KEY=your_api_key_here
 
 ## ⚙️ Configuration
 
-- **Settings Page**: verify "Enable Emotion Detection" is ON.
 - **Voice Assistant Sidebar**:
     - **Mode**: Switch between Browser and Local.
     - **TTS Provider**: Choose between ElevenLabs (Premium) or gTTS (Free).
@@ -62,12 +60,8 @@ ELEVENLABS_API_KEY=your_api_key_here
   - The application includes a fix to auto-detect the project root. Ensure you run the app from the project root directory.
 - **Audio Echoing**:
   - In *Local Mode*, if the AI hears itself, it will interrupt itself. Use headphones.
-- **Emotion Detection Errors**:
-  - On first run, the emotion model (`whisper-large-v3` variant) will download. This may take a few minutes. If it fails, check your internet connection.
-
 ## 📊 Performance Notes
 
 The UI displays timing metrics for debug purposes:
 - **ASR**: ~200-500ms (CPU dependent)
-- **Emotion**: ~500-1000ms
 - **TTS**: ~1-2s (Network dependent for ElevenLabs)

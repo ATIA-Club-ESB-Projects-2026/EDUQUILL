@@ -1,5 +1,4 @@
 {
-    "enable_emotion_detection": false,
     "tts_provider": "gTTS (Basic)",
     "chat_provider": "groq",
     "chat_model": "llama-3.3-70b-versatile",

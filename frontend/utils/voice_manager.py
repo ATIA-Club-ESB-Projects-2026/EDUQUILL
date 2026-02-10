@@ -13,15 +13,14 @@ class VoiceManager:
     """
     
     @staticmethod
-    def process_voice(audio_bytes: bytes, session_id: str, enable_emotion: bool) -> Optional[Dict[str, Any]]:
+    def process_voice(audio_bytes: bytes, session_id: str) -> Optional[Dict[str, Any]]:
         """
-        Send audio to backend for ASR and optional emotion detection.
+        Send audio to backend for ASR and prosody analysis.
         """
         try:
             files = {"file": ("recording.wav", audio_bytes, "audio/wav")}
             data = {
-                "session_id": session_id, 
-                "enable_emotion": str(enable_emotion).lower(),
+                "session_id": session_id,
                 "enable_prosody": "true"
             }
             
@@ -45,7 +44,7 @@ class VoiceManager:
             return {"error": str(e)}
 
     @staticmethod
-    def chat_query(query: str, session_id: str, emotion: Optional[str]) -> Optional[Dict[str, Any]]:
+    def chat_query(query: str, session_id: str) -> Optional[Dict[str, Any]]:
         """
         Send text query to chat API.
         """
@@ -54,8 +53,7 @@ class VoiceManager:
                 "query": query,
                 "session_id": session_id,
                 "k": 3,
-                "include_sources": False,
-                "emotion": emotion
+                "include_sources": False
             }
             
             response = requests.post(f"{API_URL}/chat/query", json=payload)
@@ -90,7 +88,7 @@ class VoiceManager:
             return None
             
     @staticmethod
-    def converse(audio_bytes: bytes, session_id: str, enable_emotion: bool, tts_provider: str, voice: str) -> Optional[Dict[str, Any]]:
+    def converse(audio_bytes: bytes, session_id: str, tts_provider: str, voice: str) -> Optional[Dict[str, Any]]:
         """
         Call the single-endpoint conversational loop.
         """
@@ -98,7 +96,6 @@ class VoiceManager:
             files = {"file": ("recording.wav", audio_bytes, "audio/wav")}
             data = {
                 "session_id": session_id,
-                "enable_emotion": str(enable_emotion).lower(),
                 "tts_provider": tts_provider,
                 "voice_id": voice
             }

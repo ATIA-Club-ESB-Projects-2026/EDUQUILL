@@ -32,8 +32,7 @@ async def chat_query(payload: ChatRequest):
             session_id=payload.session_id,
             model=payload.model,
             provider_type=payload.provider_type,
-            api_key=payload.api_key,
-            emotion=payload.emotion
+            api_key=payload.api_key
         )
 
         # Save conversation history if session_id is provided

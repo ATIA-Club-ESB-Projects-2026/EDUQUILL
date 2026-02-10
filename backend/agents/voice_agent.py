@@ -7,13 +7,15 @@ combining Speech-to-Text (ASR), Thinking (RAG/LLM), and Text-to-Speech (TTS).
 
 import time
 import asyncio
-from typing import Dict, Any, Optional, Tuple
+import os
+import re
+from typing import Dict, Any, Optional
 
 from backend.agents.base_agent import BaseAgent
 from backend.agents.rag_agent import RAGAgent
 from backend.services.audio_pipeline import audio_pipeline, AudioConfig
 from backend.services.voice_utils import synthesize_speech
-from backend.schemas.voice import TTSRequest, VoiceProcessResponse
+from backend.schemas.voice import TTSRequest
 
 class VoiceAgent(BaseAgent):
     """
@@ -21,7 +23,7 @@ class VoiceAgent(BaseAgent):
     
     Flow:
     1. Receive Audio
-    2. Transcribe & Analyze (ASR + Emotion) -> AudioPipeline
+    2. Transcribe & Analyze (ASR + Prosody) -> AudioPipeline
     3. Generate Response (RAG) -> RAGAgent
     4. Synthesize Speech (TTS) -> VoiceUtils
     """
@@ -40,7 +42,6 @@ class VoiceAgent(BaseAgent):
         return await self.converse(
             audio_path=input_data.get("audio_path"),
             session_id=input_data.get("session_id"),
-            enable_emotion=input_data.get("enable_emotion", True),
             tts_provider=input_data.get("tts_provider", "elevenlabs"),
             voice_id=input_data.get("voice_id", "Elli")
         )
@@ -49,7 +50,6 @@ class VoiceAgent(BaseAgent):
         self, 
         audio_path: str, # Path to temporary audio file
         session_id: str,
-        enable_emotion: bool = True,
         tts_provider: str = "elevenlabs",
         voice_id: str = "Elli"
     ) -> Dict[str, Any]:
@@ -61,19 +61,14 @@ class VoiceAgent(BaseAgent):
             - user_text: Transcribed text
             - assistant_text: Generated answer
             - audio_response: TTS audio bytes
-            - metrics: Performance and emotion data
+            - metrics: Performance data
         """
         t_start = time.time()
         metrics = {}
         
-        # 1. PROCESS AUDIO (ASR + Emotion)
+        # 1. PROCESS AUDIO (ASR + Prosody)
         # ---------------------------------------------------------
-        cfg = AudioConfig(
-            enable_emotion=enable_emotion,
-            enable_prosody=True,
-            model_size="tiny",
-            device="cpu"
-        )
+        cfg = AudioConfig(enable_prosody=True)
         
         # Run ASR pipeline (synchronous CPU bound, run in executor if needed, 
         # but faster-whisper releases GIL well)
@@ -89,8 +84,6 @@ class VoiceAgent(BaseAgent):
         metrics.update(processing_time)
         
         paralinguistics = user_state.get("paralinguistics", {})
-        emotion_data = paralinguistics.get("emotion", {})
-        detected_emotion = emotion_data.get("label") if emotion_data else None
         
         if not user_text:
             return {
@@ -102,16 +95,11 @@ class VoiceAgent(BaseAgent):
         # ---------------------------------------------------------
         t_rag = time.time()
         
-        # Pass emotion to RAG for context-aware answering
-        # We can append it to the query or handle it in RAGAgent.
-        # RAGAgent currently accepts 'emotion' in input_data
-        
         rag_input = {
             "query": user_text,
             "session_id": session_id,
             "k": 3,
             "include_sources": False, # Voice doesn't need sources usually
-            "emotion": detected_emotion
         }
         
         rag_result = await self.rag_agent.run(rag_input)
@@ -122,12 +110,38 @@ class VoiceAgent(BaseAgent):
         # 3. SYNTHESIZE SPEECH (TTS)
         # ---------------------------------------------------------
         t_tts = time.time()
+
+        def _prepare_tts_text(text: str) -> str:
+            """Trim text for faster TTS while preserving sentence boundaries."""
+            max_chars = int(os.getenv("TTS_MAX_CHARS", "350"))
+            max_sentences = int(os.getenv("TTS_MAX_SENTENCES", "2"))
+            cleaned = " ".join(text.split())
+            if not cleaned:
+                return cleaned
+            # Split on sentence endings.
+            parts = [p for p in re.split(r"(?<=[.!?])\s+", cleaned) if p]
+            if parts:
+                trimmed = " ".join(parts[:max_sentences])
+            else:
+                trimmed = cleaned
+            if len(trimmed) > max_chars:
+                trimmed = trimmed[:max_chars].rsplit(" ", 1)[0].rstrip()
+            return trimmed
+
+        tts_text = _prepare_tts_text(assistant_text)
+
+        tts_model = (
+            os.getenv("ELEVENLABS_MODEL", "eleven_turbo_v2")
+            if tts_provider == "elevenlabs"
+            else "eleven_multilingual_v2"
+        )
         
         tts_payload = TTSRequest(
-            text=assistant_text,
+            text=tts_text,
             language="en",
             voice=voice_id,
-            provider=tts_provider
+            provider=tts_provider,
+            model=tts_model
         )
         
         try:

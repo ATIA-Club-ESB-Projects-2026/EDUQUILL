@@ -1,9 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import AppShell from "@/components/eduquill/AppShell";
-import PageHeader from "@/components/eduquill/PageHeader";
-import Notice from "@/components/eduquill/Notice";
+import { useEffect, useMemo, useRef, useState } from "react";
+import TemplateShell from "@/components/eduquill/TemplateShell";
 import { voiceConverse } from "@/lib/apiClient";
 import { base64ToBlob, formatDuration } from "@/lib/utils";
 import { useAudioRecorder } from "@/lib/useAudioRecorder";
@@ -15,6 +13,13 @@ type VoiceEntry = {
   metrics: Record<string, number>;
   paralinguistics: Record<string, any>;
   audioUrl?: string;
+};
+
+type HandsFreeStatus = "idle" | "listening" | "processing";
+
+type ConverseOptions = {
+  autoPlay?: boolean;
+  onPlaybackEnd?: () => void;
 };
 
 const VOICE_OPTIONS = [
@@ -36,26 +41,64 @@ export default function VoicePage() {
   const [error, setError] = useState<string | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
+  const [handsFreeActive, setHandsFreeActive] = useState(false);
+  const [handsFreeStatus, setHandsFreeStatus] = useState<HandsFreeStatus>("idle");
+  const handsFreeActiveRef = useRef(false);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const lastSoundTimeRef = useRef<number>(0);
+  const startTimeRef = useRef<number>(0);
+  const abortRef = useRef(false);
+
+  useEffect(() => {
+    handsFreeActiveRef.current = handsFreeActive;
+  }, [handsFreeActive]);
+
   const ttsProvider = useMemo(
     () => (settings.ttsProvider === "ElevenLabs (Premium)" ? "elevenlabs" : "gtts"),
     [settings.ttsProvider]
   );
 
-  const handleConverse = async (file: File) => {
+  const cleanupHandsFreeMedia = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => null);
+      audioContextRef.current = null;
+    }
+
+    analyserRef.current = null;
+    mediaRecorderRef.current = null;
+    chunksRef.current = [];
+  };
+
+  const handleConverse = async (file: File, options: ConverseOptions = {}) => {
     setProcessing(true);
     setError(null);
     try {
       const response = await voiceConverse({
         file,
         session_id: settings.sessionId,
-        enable_emotion: settings.enableEmotion,
         tts_provider: ttsProvider,
         voice_id: settings.ttsVoice,
       });
 
       if (response.error) {
         setError(response.error);
-        return;
+        return undefined;
       }
 
       const audioUrl = response.audio_base64
@@ -71,12 +114,29 @@ export default function VoicePage() {
       };
 
       setHistory((prev) => [entry, ...prev]);
+
+      if (audioUrl && options.autoPlay) {
+        try {
+          const audio = new Audio(audioUrl);
+          if (options.onPlaybackEnd) {
+            audio.addEventListener("ended", options.onPlaybackEnd, { once: true });
+          }
+          await audio.play();
+        } catch (playError) {
+          if (options.onPlaybackEnd) {
+            options.onPlaybackEnd();
+          }
+        }
+      }
+
+      return audioUrl;
     } catch (err) {
       const message =
         typeof err === "object" && err && "details" in err
           ? (err as { details?: string }).details
           : "Voice request failed.";
       setError(message || "Voice request failed.");
+      return undefined;
     } finally {
       setProcessing(false);
     }
@@ -97,16 +157,172 @@ export default function VoicePage() {
     recorder.reset();
   };
 
+  const stopHandsFree = () => {
+    if (!handsFreeActiveRef.current) return;
+    abortRef.current = true;
+    setHandsFreeActive(false);
+    setHandsFreeStatus("idle");
+
+    if (mediaRecorderRef.current?.state === "recording") {
+      mediaRecorderRef.current.stop();
+      return;
+    }
+
+    cleanupHandsFreeMedia();
+  };
+
+  const startHandsFree = async () => {
+    if (handsFreeActiveRef.current || processing) return;
+    setError(null);
+    abortRef.current = false;
+    setHandsFreeActive(true);
+    setHandsFreeStatus("listening");
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError("Browser microphone access is not available.");
+      setHandsFreeActive(false);
+      setHandsFreeStatus("idle");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const preferredMime =
+        MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? "audio/webm;codecs=opus"
+          : "audio/webm";
+      const recorderInstance = new MediaRecorder(stream, {
+        mimeType: preferredMime,
+      });
+      mediaRecorderRef.current = recorderInstance;
+      chunksRef.current = [];
+
+      recorderInstance.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorderInstance.onstop = async () => {
+        const chunks = [...chunksRef.current];
+        chunksRef.current = [];
+        cleanupHandsFreeMedia();
+
+        if (abortRef.current) {
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: preferredMime });
+        if (blob.size < 1000) {
+          setHandsFreeActive(false);
+          setHandsFreeStatus("idle");
+          return;
+        }
+
+        const extension = preferredMime.includes("webm") ? "webm" : "audio";
+        setHandsFreeStatus("processing");
+
+        const file = new File([blob], `handsfree.${extension}`, {
+          type: preferredMime,
+        });
+
+        const audioUrl = await handleConverse(file, {
+          autoPlay: true,
+          onPlaybackEnd: () => {
+            setHandsFreeActive(false);
+            setHandsFreeStatus("idle");
+          },
+        });
+
+        if (!audioUrl) {
+          setHandsFreeActive(false);
+          setHandsFreeStatus("idle");
+        }
+      };
+
+      const AudioContextConstructor =
+        (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContextConstructor) {
+        setError("Audio analysis is not supported in this browser.");
+        setHandsFreeActive(false);
+        setHandsFreeStatus("idle");
+        cleanupHandsFreeMedia();
+        return;
+      }
+      const audioContext = new AudioContextConstructor();
+      audioContextRef.current = audioContext;
+      const source = audioContext.createMediaStreamSource(stream);
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      analyserRef.current = analyser;
+
+      const dataArray = new Uint8Array(analyser.fftSize);
+
+      recorderInstance.start();
+      startTimeRef.current = Date.now();
+      lastSoundTimeRef.current = Date.now();
+
+      const monitorSilence = () => {
+        if (!analyserRef.current || !mediaRecorderRef.current) return;
+        analyserRef.current.getByteTimeDomainData(dataArray);
+
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i += 1) {
+          const value = (dataArray[i] - 128) / 128;
+          sum += value * value;
+        }
+
+        const rms = Math.sqrt(sum / dataArray.length);
+        const now = Date.now();
+
+        if (rms > 0.03) {
+          lastSoundTimeRef.current = now;
+        }
+
+        const hasMinDuration = now - startTimeRef.current > 1000;
+        const silenceDuration = now - lastSoundTimeRef.current;
+
+        if (
+          hasMinDuration &&
+          silenceDuration > 1500 &&
+          mediaRecorderRef.current?.state === "recording"
+        ) {
+          mediaRecorderRef.current.stop();
+          return;
+        }
+
+        rafRef.current = requestAnimationFrame(monitorSilence);
+      };
+
+      rafRef.current = requestAnimationFrame(monitorSilence);
+    } catch (err) {
+      setError("Microphone permission denied or unavailable.");
+      setHandsFreeActive(false);
+      setHandsFreeStatus("idle");
+      cleanupHandsFreeMedia();
+    }
+  };
+
+  useEffect(() => {
+    if (settings.voiceMode !== "Local (Hands-Free)" && handsFreeActiveRef.current) {
+      stopHandsFree();
+    }
+  }, [settings.voiceMode]);
+
   const latest = history[0];
   const metrics = latest?.metrics || {};
-  const emotion = latest?.paralinguistics?.emotion || {};
 
   return (
-    <AppShell>
-      <PageHeader
-        title="Voice Assistant"
-        subtitle="Speak or upload audio to converse with EduQuill."
-      />
+    <TemplateShell title="Voice Assistant">
+      <div className="eduquill-card" style={{ marginBottom: "18px" }}>
+        <div className="eduquill-section-title">Voice Assistant</div>
+        <div className="eduquill-muted">
+          Speak or upload audio to converse with EduQuill.
+        </div>
+      </div>
 
       <div className="eduquill-grid two">
         <div>
@@ -127,12 +343,9 @@ export default function VoicePage() {
               <option value="Local (Hands-Free)">Local (Hands-Free)</option>
             </select>
             {settings.voiceMode === "Local (Hands-Free)" ? (
-              <div style={{ marginTop: "10px" }}>
-                <Notice
-                  title="Local mode note"
-                  body="Local hands-free mode is not available in the browser. Use Browser mode or upload audio files."
-                  variant="warning"
-                />
+              <div className="eduquill-muted" style={{ marginTop: "8px" }}>
+                Click "Start Hands-Free" once, speak, and pause. Recording stops
+                after silence and the AI response plays, then the session ends.
               </div>
             ) : null}
           </div>
@@ -179,35 +392,65 @@ export default function VoicePage() {
             ) : null}
           </div>
 
-          <div className="eduquill-card" style={{ marginTop: "18px" }}>
-            <div className="eduquill-section-title">Record (Browser Mode)</div>
-            {recorder.error ? (
-              <div className="text-danger" style={{ marginBottom: "8px" }}>
-                {recorder.error}
+          {settings.voiceMode === "Local (Hands-Free)" ? (
+            <div className="eduquill-card" style={{ marginTop: "18px" }}>
+              <div className="eduquill-section-title">Hands-Free</div>
+              <div className="eduquill-action-row" style={{ marginBottom: "10px" }}>
+                <button
+                  className="btn btn-primary"
+                  onClick={startHandsFree}
+                  disabled={handsFreeActive || processing}
+                >
+                  {handsFreeActive ? "Listening..." : "Start Hands-Free"}
+                </button>
+                <button
+                  className="btn btn-outline-secondary"
+                  onClick={stopHandsFree}
+                  disabled={!handsFreeActive}
+                >
+                  Stop
+                </button>
               </div>
-            ) : null}
-            <div className="eduquill-action-row">
-              <button
-                className="btn btn-primary"
-                onClick={recorder.recording ? recorder.stop : recorder.start}
-                disabled={processing}
-              >
-                {recorder.recording ? "Stop recording" : "Start recording"}
-              </button>
-              <button
-                className="btn btn-outline-secondary"
-                onClick={handleProcessRecording}
-                disabled={!recorder.audioBlob || processing}
-              >
-                {processing ? "Processing..." : "Process recording"}
-              </button>
+              <div className="eduquill-muted">
+                Status: {handsFreeStatus}
+              </div>
+              {error ? (
+                <div className="text-danger" style={{ marginTop: "8px" }}>
+                  {error}
+                </div>
+              ) : null}
             </div>
-            {recorder.audioBlob ? (
-              <div className="eduquill-muted" style={{ marginTop: "8px" }}>
-                Recording ready. Click "Process recording" to send it.
+          ) : (
+            <div className="eduquill-card" style={{ marginTop: "18px" }}>
+              <div className="eduquill-section-title">Record (Browser Mode)</div>
+              {recorder.error ? (
+                <div className="text-danger" style={{ marginBottom: "8px" }}>
+                  {recorder.error}
+                </div>
+              ) : null}
+              <div className="eduquill-action-row">
+                <button
+                  className="btn btn-primary"
+                  onClick={recorder.recording ? recorder.stop : recorder.start}
+                  disabled={processing}
+                >
+                  {recorder.recording ? "Stop recording" : "Start recording"}
+                </button>
+                <button
+                  className="btn btn-outline-secondary"
+                  onClick={handleProcessRecording}
+                  disabled={!recorder.audioBlob || processing}
+                >
+                  {processing ? "Processing..." : "Process recording"}
+                </button>
               </div>
-            ) : null}
-          </div>
+              {recorder.audioBlob ? (
+                <div className="eduquill-muted" style={{ marginTop: "8px" }}>
+                  Recording ready. Click "Process recording" to send it.
+                </div>
+              ) : null}
+            </div>
+          )}
 
           <div className="eduquill-card" style={{ marginTop: "18px" }}>
             <div className="eduquill-section-title">Upload Audio</div>
@@ -226,11 +469,6 @@ export default function VoicePage() {
                 {processing ? "Processing..." : "Process upload"}
               </button>
             </div>
-            {error ? (
-              <div className="text-danger" style={{ marginTop: "8px" }}>
-                {error}
-              </div>
-            ) : null}
           </div>
         </div>
 
@@ -261,9 +499,6 @@ export default function VoicePage() {
                     ASR: {formatDuration(metrics.asr)}
                   </div>
                   <div className="eduquill-pill">
-                    Emotion: {formatDuration(metrics.emotion)}
-                  </div>
-                  <div className="eduquill-pill">
                     TTS: {formatDuration(metrics.tts)}
                   </div>
                   <div className="eduquill-pill">
@@ -273,19 +508,6 @@ export default function VoicePage() {
                     Total: {formatDuration(metrics.total_conversation)}
                   </div>
                 </div>
-              </div>
-
-              <div className="eduquill-card" style={{ marginTop: "14px" }}>
-                <div className="eduquill-section-title">Emotion Analysis</div>
-                {emotion?.label && emotion.label !== "None" ? (
-                  <div className="eduquill-pill">
-                    {String(emotion.label).toUpperCase()} ({
-                      Math.round((emotion.confidence || 0) * 100)
-                    }%)
-                  </div>
-                ) : (
-                  <div className="eduquill-muted">No emotion detected.</div>
-                )}
               </div>
 
               {history.length > 1 ? (
@@ -307,6 +529,6 @@ export default function VoicePage() {
           )}
         </div>
       </div>
-    </AppShell>
+    </TemplateShell>
   );
 }

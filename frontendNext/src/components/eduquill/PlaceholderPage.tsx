@@ -1,5 +1,4 @@
-import AppShell from "@/components/eduquill/AppShell";
-import PageHeader from "@/components/eduquill/PageHeader";
+import TemplateShell from "@/components/eduquill/TemplateShell";
 
 export default function PlaceholderPage({
   title,
@@ -11,12 +10,11 @@ export default function PlaceholderPage({
   body: string;
 }) {
   return (
-    <AppShell>
-      <PageHeader title={title} subtitle={subtitle} />
+    <TemplateShell title={title}>
       <div className="eduquill-card">
-        <div className="eduquill-section-title">Status</div>
+        <div className="eduquill-section-title">{subtitle}</div>
         <div className="eduquill-muted">{body}</div>
       </div>
-    </AppShell>
+    </TemplateShell>
   );
 }

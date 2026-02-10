@@ -6,42 +6,23 @@ for the conversational chatbot functionality.
 """
 
 from typing import Dict, List, Optional, Tuple
-import asyncio
 
 from backend.agents.base_agent import BaseAgent
-from backend.services.retrieval import RetrievalService, rag_answer
-from backend.services.vector_store import VectorStore
-from backend.core.memory import ConversationMemory, add_message, get_history_messages
-from backend.core.llm_manager import LLMManager, get_llm
-from backend.core.prompts import EDUQUILL_SYSTEM_PROMPT, build_rag_user_prompt, format_context
+from backend.services.retrieval import rag_answer
+from backend.core.memory import add_message
+from backend.services.rag_fast import query_rag, stream_answer
 
 
 class RAGAgent(BaseAgent):
     """Agent for RAG-based conversational responses."""
     
-    def __init__(
-        self, 
-        llm_manager: Optional[LLMManager] = None, 
-        retrieval_service: Optional[RetrievalService] = None
-    ):
+    def __init__(self):
         """
         Initialize RAG agent.
         
         Args:
-            llm_manager: LLM manager instance
-            retrieval_service: Document retrieval service
         """
         super().__init__(name="RAG Agent", description="RAG-based Q&A agent")
-        
-        self.llm_manager = llm_manager or LLMManager()
-        self.retrieval_service = retrieval_service or RetrievalService()
-        self._memories: Dict[str, ConversationMemory] = {}
-    
-    def _get_or_create_memory(self, session_id: str) -> ConversationMemory:
-        """Get or create memory for a session."""
-        if session_id not in self._memories:
-            self._memories[session_id] = ConversationMemory(session_id)
-        return self._memories[session_id]
     
     async def run(self, input_data: Dict) -> Dict:
         """
@@ -71,29 +52,31 @@ class RAGAgent(BaseAgent):
         provider_type = input_data.get("provider_type", "ollama")
         api_key = input_data.get("api_key")
         
-        # Retrieve relevant documents
-        result = self.retrieval_service.retrieve(query, k=k)
-        context, sources = self.retrieval_service.format_retrieved_context(result)
-        
-        # Get conversation history
-        # Get conversation history (last 3 turns = 6 messages)
-        history = get_history_messages(session_id, limit=6)
-        
-        # Build prompt
-        user_prompt = build_rag_user_prompt(query, context)
-        
-        # Generate response
-        from langchain_core.messages import HumanMessage, SystemMessage
-        
-        messages = [SystemMessage(content=EDUQUILL_SYSTEM_PROMPT)]
-        messages.extend(history)
-        messages.append(HumanMessage(content=user_prompt))
-        
-        llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
-        
-        loop = asyncio.get_event_loop()
-        response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
-        answer = response.content if hasattr(response, 'content') else str(response)
+        # Low-latency retrieval (no LLM)
+        context, sources, retrieval_timings = query_rag(query, top_k=k)
+
+        # Stream LLM answer (Ollama)
+        answer, llm_timings = stream_answer(
+            question=query,
+            context=context,
+            session_id=session_id,
+            model=model,
+        )
+
+        # Log timings (retrieval + LLM)
+        total_ms = retrieval_timings.get("total_ms", 0.0) + llm_timings.get(
+            "llm_total_ms", 0.0
+        )
+        print(
+            "RAG timings ms: "
+            f"query_embedding={retrieval_timings.get('query_embedding_ms', 0):.1f} "
+            f"chroma_query={retrieval_timings.get('chroma_query_ms', 0):.1f} "
+            f"context_build={retrieval_timings.get('context_build_ms', 0):.1f} "
+            f"prompt_build={llm_timings.get('prompt_build_ms', 0):.1f} "
+            f"ttft={llm_timings.get('llm_time_to_first_token_ms', 0):.1f} "
+            f"llm_total={llm_timings.get('llm_total_ms', 0):.1f} "
+            f"total={total_ms:.1f}"
+        )
         
         # Update memory
         add_message(session_id, query, answer)

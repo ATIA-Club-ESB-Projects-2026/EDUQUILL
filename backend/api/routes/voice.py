@@ -36,7 +36,6 @@ voice_agent = VoiceAgent()
 async def converse(
     file: UploadFile = File(...),
     session_id: str = Form(...),
-    enable_emotion: bool = Form(True),
     tts_provider: str = Form("elevenlabs"),
     voice_id: str = Form("Elli")
 ):
@@ -60,7 +59,6 @@ async def converse(
             result = await voice_agent.converse(
                 audio_path=tmp_path,
                 session_id=session_id,
-                enable_emotion=enable_emotion,
                 tts_provider=tts_provider,
                 voice_id=voice_id
             )
@@ -82,13 +80,12 @@ async def converse(
 async def process_voice(
     file: UploadFile = File(...),
     session_id: str = Form(...),
-    enable_emotion: bool = Form(True),
     enable_prosody: bool = Form(True)
 ):
     """
     Process an audio file and return resource-aware analytics.
     """
-    print(f"DEBUG: API Received enable_emotion={enable_emotion}, enable_prosody={enable_prosody}")
+    print(f"DEBUG: API Received enable_prosody={enable_prosody}")
 
     
     if not file.filename:
@@ -117,12 +114,9 @@ async def process_voice(
             
             # Configure pipeline
             cfg = AudioConfig(
-                enable_emotion=enable_emotion,
                 enable_prosody=enable_prosody,
                 enable_speaker=False,
-                enable_diarization=False,
-                model_size="tiny",
-                device="cpu" 
+                enable_diarization=False
             )
             
             # Build user state
