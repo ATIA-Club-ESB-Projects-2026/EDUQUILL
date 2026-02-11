@@ -8,7 +8,7 @@ includes all routers, and configures CORS settings.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api.routes import chat, documents
+from backend.api.routes import chat, documents, study_plan
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -38,6 +38,7 @@ app.add_middleware(
 # Include routers
 app.include_router(chat.router, prefix="/api/v1", tags=["chat"])
 app.include_router(documents.router, prefix="/api/v1", tags=["documents"])
+app.include_router(study_plan.router, prefix="/api/v1", tags=["study-plan"])
 
 
 @app.get("/")

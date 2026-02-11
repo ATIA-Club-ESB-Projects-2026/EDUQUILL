@@ -10,14 +10,14 @@ Beautiful, colorful study planner with:
 
 import streamlit as st
 import datetime
-from datetime import date, timedelta
+from datetime import date, timedelta, time
 from typing import Dict, List, Optional
 import json
 import pandas as pd
 
 # Page config must be first
 st.set_page_config(
-    page_title="📅 Study Planner - EduQuill",
+    page_title="Study Planner - EduQuill",
     page_icon="📅",
     layout="wide"
 )
@@ -38,8 +38,13 @@ if "uploaded_resources" not in st.session_state:
         "school_schedule": None,
         "exam_schedule": None,
         "chapters": [],
-        "exams": []
+        "exams": [],
+        "doc_ids": []
     }
+if "current_plan_id" not in st.session_state:
+    st.session_state.current_plan_id = None
+if "session_statuses" not in st.session_state:
+    st.session_state.session_statuses = {}  # session_id -> "completed"/"missed"
 
 # Helper functions - defined BEFORE they are used
 def create_demo_plan() -> Dict:
@@ -262,162 +267,378 @@ with st.sidebar:
     
     st.divider()
     
-    # Resource uploads
-    st.markdown("### 📁 Resources")
+    # Resource section
+    st.markdown("### 📚 Study Setup")
     
-    # PDF Upload section
-    with st.expander("📄 Upload Documents (PDF)", expanded=False):
-        st.caption("Upload your course materials, syllabi, or schedule")
+    # ...existing code...
+    
+    # Auto-extract chapters from uploaded course document
+    with st.expander("📖 Upload Course Document (auto-extract chapters)", expanded=False):
+        st.caption("Upload a full course document and AI will extract all chapters automatically")
         
-        uploaded_pdf = st.file_uploader(
-            "Choose PDF files", 
-            type=["pdf", "txt", "docx"],
-            accept_multiple_files=True,
-            key="pdf_uploader"
+        course_docs = st.file_uploader(
+            "📄 Upload course files (multi-chapters)",
+            type=["pdf", "txt", "png", "jpg", "jpeg"],
+            key="course_doc_uploader",
+            help="Upload one or more PDF, text, or image files. OCR will be used if needed.",
+            accept_multiple_files=True
         )
-        
-        if uploaded_pdf:
-            for pdf_file in uploaded_pdf:
-                st.info(f"📄 {pdf_file.name} ({pdf_file.size / 1024:.1f} KB)")
-                
-                # Process PDF
-                if st.button(f"Process {pdf_file.name}", key=f"process_{pdf_file.name}"):
-                    with st.spinner(f"Processing {pdf_file.name}..."):
+
+        if course_docs and st.button("🤖 Extract Chapters with AI", use_container_width=True, key="extract_chapters_btn"):
+            with st.spinner("🤖 Uploading and extracting chapters from all documents..."):
+                import requests
+                for idx, course_doc in enumerate(course_docs):
+                    try:
+                        ext = course_doc.name.rsplit('.', 1)[-1].lower()
+                        mime_map = {'pdf': 'application/pdf', 'txt': 'text/plain', 'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg'}
+                        mime_type = mime_map.get(ext, 'application/octet-stream')
+                        files = {"file": (course_doc.name, course_doc, mime_type)}
+                        upload_resp = requests.post(
+                            "http://localhost:8000/api/v1/documents/upload",
+                            files=files,
+                            timeout=120
+                        )
+                        if upload_resp.status_code == 200:
+                            upload_result = upload_resp.json()
+                            doc_id = upload_result.get('doc_id', '')
+                            upload_ocr = upload_result.get('ocr_used', False)
+                            upload_text = upload_result.get('extracted_text', '')
+                            if upload_text:
+                                ocr_label = " (OCR utilisé)" if upload_ocr else ""
+                                st.info(f"📝 **Texte extrait du document {course_doc.name}{ocr_label} — Vérifiez le contenu :**")
+                                st.text_area(
+                                    f"Texte brut extrait - {course_doc.name}",
+                                    value=upload_text[:2000] + ("..." if len(upload_text) > 2000 else ""),
+                                    height=200,
+                                    key=f"course_raw_text_{idx}",
+                                    disabled=True
+                                )
+                            if doc_id:
+                                if doc_id not in st.session_state.uploaded_resources.get("doc_ids", []):
+                                    st.session_state.uploaded_resources.setdefault("doc_ids", []).append(doc_id)
+                                st.info(f"📖 Extraction des chapitres pour {course_doc.name}...")
+                                extract_resp = requests.post(
+                                    "http://localhost:8000/api/v1/study-plan/extract-chapters",
+                                    json={
+                                        "doc_id": doc_id,
+                                        "model": model,
+                                        "provider_type": provider,
+                                        "api_key": api_key or None
+                                    },
+                                    timeout=120
+                                )
+                                if extract_resp.status_code == 200:
+                                    extract_result = extract_resp.json()
+                                    if extract_result.get("success"):
+                                        chapters = extract_result.get("chapters", [])
+                                        for ch in chapters:
+                                            # Temps en minutes (du LLM) → converti en heures
+                                            est_minutes = ch.get("estimated_minutes", 30)
+                                            estimated_hours = ch.get("hours", round(est_minutes / 60, 2))
+                                            key_concepts = ch.get("key_concepts", [])
+                                            summary_text = ch.get("summary", "")
+                                            parent_chapter = ch.get("parent_chapter", course_doc.name)
+
+                                            # Objectifs structurés
+                                            objectives = [f"Comprendre : {concept}" for concept in key_concepts] if key_concepts else []
+                                            if summary_text:
+                                                objectives.append("Étudier et maîtriser cette partie")
+
+                                            ch_obj = {
+                                                "name": ch.get("name", "Unknown"),
+                                                "type": "section",
+                                                "parent_chapter": parent_chapter,
+                                                "subject": ch.get("subject", "General"),
+                                                "hours": estimated_hours,
+                                                "estimated_minutes": est_minutes,
+                                                "difficulty": ch.get("difficulty", 3),
+                                                "key_concepts": key_concepts,
+                                                "summary": summary_text,
+                                                "doc_id": doc_id,
+                                                "doc_name": course_doc.name,
+                                                "objectives": objectives
+                                            }
+                                            st.session_state.uploaded_resources["chapters"].append(ch_obj)
+
+                                        # Résumé d'extraction
+                                        parent = chapters[0].get("parent_chapter", course_doc.name) if chapters else course_doc.name
+                                        total_min = sum(c.get("estimated_minutes", 30) for c in chapters)
+                                        st.success(f"✅ Chapitre **{parent}** — {len(chapters)} parties extraites — Temps total : {total_min} min ({course_doc.name})")
+
+                                        for ch in chapters:
+                                            diff_stars = "⭐" * ch.get("difficulty", 3)
+                                            mins = ch.get("estimated_minutes", 30)
+                                            time_display = f"{mins} min" if mins < 60 else f"{mins // 60}h{mins % 60:02d}"
+                                            st.markdown(f"- 📄 **{ch.get('name')}** — {time_display} — {diff_stars}")
+                                            if ch.get('summary'):
+                                                st.caption(f"  _{ch['summary']}_")
+                                    else:
+                                        st.warning(f"AI couldn't extract chapters for {course_doc.name}.")
+                                else:
+                                    st.warning(f"Chapter extraction failed for {course_doc.name}.")
+                        else:
+                            st.error(f"Upload failed for {course_doc.name}: {upload_resp.text}")
+                    except Exception as e:
+                        st.warning(f"Error with {course_doc.name}: {e}")
+                st.rerun()
+    
+    # Availability setup
+    with st.expander("⏰ Your Schedule", expanded=False):
+        st.caption("When are you NOT available to study?")
+
+        # Toggle between manual setup and file upload
+        schedule_mode = st.radio(
+            "How to set your schedule:",
+            ["📝 Manual Setup", "📄 Upload Schedule File"],
+            key="schedule_mode",
+            horizontal=True
+        )
+
+        if schedule_mode == "📝 Manual Setup":
+            # Manual configuration (existing)
+            school_start = st.time_input("School starts at", value=time(8, 0), key="school_start")
+            school_end = st.time_input("School ends at", value=time(16, 0), key="school_end")
+
+            st.markdown("**Available time slots:**")
+            available_times = []
+            st.caption("Example: Before school, Evenings, Weekends")
+
+            cols = st.columns(3)
+            with cols[0]:
+                morning = st.checkbox("🌅 Morning (before school)", value=True)
+                if morning:
+                    available_times.append("morning")
+            with cols[1]:
+                evening = st.checkbox("🌙 Evening (after school)", value=True)
+                if evening:
+                    available_times.append("evening")
+            with cols[2]:
+                weekend = st.checkbox("🎉 Weekends", value=True)
+                if weekend:
+                    available_times.append("weekend")
+
+            if st.button("💾 Save Manual Schedule", use_container_width=True):
+                st.session_state.uploaded_resources["school_schedule"] = {
+                    "school_start": school_start.strftime("%H:%M"),
+                    "school_end": school_end.strftime("%H:%M"),
+                    "available_times": available_times,
+                    "method": "manual"
+                }
+                st.success("✅ Manual schedule saved!")
+
+        else:  # Upload Schedule File
+            st.caption("Upload your school schedule (PDF, image, or text file) and AI will extract your availability")
+
+            schedule_file = st.file_uploader(
+                "Choose schedule file",
+                type=["pdf", "png", "jpg", "jpeg", "txt"],
+                key="schedule_uploader",
+                help="Upload a PDF, image (PNG/JPG), or text file of your school timetable"
+            )
+
+            if schedule_file:
+                st.info(f"📄 {schedule_file.name} ({schedule_file.size / 1024:.1f} KB)")
+
+                if st.button("🤖 Process Schedule with AI", use_container_width=True):
+                    with st.spinner("🤖 AI analyzing your schedule..."):
                         try:
                             import requests
-                            
-                            # Upload to backend
-                            files = {"file": (pdf_file.name, pdf_file, "application/pdf")}
+
+                            # Detect MIME type
+                            ext = schedule_file.name.rsplit('.', 1)[-1].lower()
+                            mime_map = {'pdf': 'application/pdf', 'txt': 'text/plain', 'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg'}
+                            mime_type = mime_map.get(ext, 'application/octet-stream')
+
+                            # Upload file to backend
+                            files = {"file": (schedule_file.name, schedule_file, mime_type)}
                             response = requests.post(
                                 "http://localhost:8000/api/v1/documents/upload",
                                 files=files,
-                                timeout=60
+                                timeout=120
                             )
-                            
+
                             if response.status_code == 200:
                                 result = response.json()
-                                st.success(f"✅ Processed! Found {result.get('chunks_count', 0)} sections")
-                                
-                                # Extract topics from document
-                                if "extracted_topics" in result:
-                                    for topic in result["extracted_topics"]:
-                                        st.session_state.uploaded_resources["chapters"].append({
-                                            "name": topic,
-                                            "subject": pdf_file.name.replace(".pdf", ""),
-                                            "hours": 2.0,
-                                            "difficulty": 3,
-                                            "from_pdf": True
-                                        })
-                                    st.rerun()
+                                doc_id = result.get('doc_id', '')
+                                upload_text = result.get('extracted_text', '')
+                                ocr_used = result.get('ocr_used', False)
+
+                                # Show extracted text for verification
+                                if upload_text:
+                                    ocr_label = " (OCR utilisé)" if ocr_used else ""
+                                    st.info(f"📝 **Texte extrait de l'emploi du temps{ocr_label} — Vérifiez le contenu :**")
+                                    st.text_area(
+                                        "Contenu extrait de l'emploi du temps",
+                                        value=upload_text[:2000] + ("..." if len(upload_text) > 2000 else ""),
+                                        height=200,
+                                        key="schedule_extracted_text",
+                                        disabled=True
+                                    )
+
+                                if doc_id:
+                                    # Now extract schedule info using AI
+                                    st.info("📅 Extracting schedule information...")
+                                    try:
+                                        extract_resp = requests.post(
+                                            "http://localhost:8000/api/v1/study-plan/extract-schedule",
+                                            json={
+                                                "doc_id": doc_id,
+                                                "text_content": upload_text,
+                                                "model": model,
+                                                "provider_type": provider,
+                                                "api_key": api_key or None
+                                            },
+                                            timeout=120
+                                        )
+
+                                        if extract_resp.status_code == 200:
+                                            schedule_result = extract_resp.json()
+                                            if schedule_result.get("success"):
+                                                extracted_schedule = schedule_result.get("schedule", {})
+                                                st.session_state.uploaded_resources["school_schedule"] = {
+                                                    **extracted_schedule,
+                                                    "method": "ai_extracted",
+                                                    "doc_id": doc_id
+                                                }
+                                                st.success("✅ AI extracted your schedule!")
+                                                
+                                                # Show extracted schedule details
+                                                st.markdown("**📅 Schedule extrait :**")
+                                                st.markdown(f"- 🏫 École: {extracted_schedule.get('school_start', '?')} → {extracted_schedule.get('school_end', '?')}")
+                                                st.markdown(f"- ⏰ Disponible: {', '.join(extracted_schedule.get('available_times', []))}")
+                                                if extracted_schedule.get('blocked_slots'):
+                                                    st.markdown(f"- 🚫 Créneaux bloqués: {len(extracted_schedule['blocked_slots'])}")
+                                                
+                                                st.rerun()
+                                            else:
+                                                st.warning("AI couldn't extract schedule. Try manual setup instead.")
+                                        else:
+                                            st.warning("Schedule extraction failed. Try manual setup.")
+
+                                    except Exception as e:
+                                        st.warning("AI extraction timed out. Try manual setup instead.")
+                                else:
+                                    st.error("File upload failed")
                             else:
                                 st.error(f"Upload failed: {response.text}")
+
                         except Exception as e:
-                            st.warning(f"Backend not available. File saved locally.")
-                            # Store file reference
-                            if "pdf_files" not in st.session_state.uploaded_resources:
-                                st.session_state.uploaded_resources["pdf_files"] = []
-                            st.session_state.uploaded_resources["pdf_files"].append({
-                                "name": pdf_file.name,
-                                "size": pdf_file.size
-                            })
+                            st.warning(f"Error: {e}. Try manual setup instead.")
     
     # Exams
     with st.expander("📝 Add Exams", expanded=False):
         exam_subject = st.text_input("Subject", key="new_exam_subject")
         exam_date = st.date_input("Exam Date", key="new_exam_date", value=date.today() + timedelta(days=14))
-        exam_chapters = st.text_input("Chapters (comma-separated)", key="new_exam_chapters")
+        
+        # Build list of available chapters from uploaded resources for multiselect
+        available_chapters = st.session_state.uploaded_resources.get("chapters", [])
+        chapter_options = []
+        chapter_labels = {}  # label -> chapter data mapping
+        for ch in available_chapters:
+            parent = ch.get("parent_chapter") or ch.get("doc_name") or ""
+            section_name = ch.get("name", "?")
+            if parent:
+                label = f"{parent} → {section_name}"
+            else:
+                label = section_name
+            chapter_options.append(label)
+            chapter_labels[label] = {
+                "name": section_name,
+                "parent_chapter": parent
+            }
+        
+        if chapter_options:
+            exam_chapters_selected = st.multiselect(
+                "📚 Chapitres liés à cet examen",
+                options=chapter_options,
+                key="new_exam_chapters_multi",
+                help="Sélectionnez les chapitres/sections à réviser pour cet examen"
+            )
+        else:
+            st.caption("⚠️ Ajoutez d'abord des documents pour lier les chapitres aux examens")
+            exam_chapters_manual = st.text_input("Ou saisir manuellement (séparés par des virgules)", key="new_exam_chapters_manual")
+            exam_chapters_selected = [c.strip() for c in exam_chapters_manual.split(",")] if exam_chapters_manual else []
         
         if st.button("➕ Add Exam", use_container_width=True):
             if exam_subject:
                 if "exams" not in st.session_state.uploaded_resources:
                     st.session_state.uploaded_resources["exams"] = []
+                
+                # Build chapter names for the exam
+                linked_chapter_names = []
+                for label in exam_chapters_selected:
+                    if label in chapter_labels:
+                        linked_chapter_names.append(chapter_labels[label]["name"])
+                    else:
+                        linked_chapter_names.append(label)
+                
                 st.session_state.uploaded_resources["exams"].append({
                     "subject": exam_subject,
                     "date": exam_date.isoformat(),
-                    "chapters": [c.strip() for c in exam_chapters.split(",")] if exam_chapters else []
+                    "chapters": linked_chapter_names
                 })
-                st.success(f"✅ Added {exam_subject} exam!")
+                st.success(f"✅ Examen {exam_subject} ajouté avec {len(linked_chapter_names)} chapitre(s) lié(s) !")
                 st.rerun()
             else:
                 st.warning("Please enter a subject name")
     
-    # Topics
-    with st.expander("📚 Add Topics", expanded=False):
-        topic_name = st.text_input("Topic Name", key="new_topic_name")
-        topic_subject = st.text_input("Subject", key="new_topic_subject")
-        topic_hours = st.number_input("Hours needed", min_value=0.5, max_value=20.0, value=2.0, step=0.5)
-        topic_difficulty = st.slider("Difficulty", 1, 5, 3)
-        
-        if st.button("➕ Add Topic", use_container_width=True):
-            if topic_name:
-                st.session_state.uploaded_resources["chapters"].append({
-                    "name": topic_name,
-                    "subject": topic_subject or "General",
-                    "hours": topic_hours,
-                    "difficulty": topic_difficulty
-                })
-                st.success(f"✅ Added {topic_name}!")
-                st.rerun()
-            else:
-                st.warning("Please enter a topic name")
-    
-    # School schedule
-    with st.expander("🏫 School Schedule", expanded=False):
-        st.caption("Enter times when you have classes (NOT available)")
-        
-        blocked_slots = []
-        for day in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]:
-            col1, col2 = st.columns(2)
-            with col1:
-                start = st.time_input(f"{day} from", key=f"block_{day}_start", value=None)
-            with col2:
-                end = st.time_input(f"to", key=f"block_{day}_end", value=None)
-            
-            if start and end:
-                blocked_slots.append({
-                    "day": day.lower(),
-                    "start_hour": start.hour,
-                    "start_minute": start.minute,
-                    "end_hour": end.hour,
-                    "end_minute": end.minute
-                })
-        
-        if blocked_slots:
-            st.session_state.uploaded_resources["school_schedule"] = {"blocked_slots": blocked_slots}
-            st.success(f"✅ {len(blocked_slots)} time slots blocked")
-    
     # Show added resources summary with details
     st.markdown("### 📋 Added Resources")
     
-    # Topics list
+    # Topics list — grouped by parent chapter
     topics = st.session_state.uploaded_resources.get("chapters", [])
     if topics:
-        st.markdown(f"**📚 Topics ({len(topics)})**")
+        # Regrouper les sections par chapitre parent
+        from collections import OrderedDict
+        chapters_grouped = OrderedDict()
         for i, topic in enumerate(topics):
-            col1, col2 = st.columns([4, 1])
-            with col1:
-                st.caption(f"• {topic['name']} ({topic.get('subject', 'General')}) - {topic.get('hours', 2)}h")
-            with col2:
-                if st.button("🗑️", key=f"del_topic_{i}", help="Remove"):
-                    st.session_state.uploaded_resources["chapters"].pop(i)
-                    st.rerun()
+            parent = topic.get("parent_chapter") or topic.get("doc_name") or "Autres"
+            if parent not in chapters_grouped:
+                chapters_grouped[parent] = []
+            chapters_grouped[parent].append((i, topic))
+        
+        st.markdown(f"**📚 {len(chapters_grouped)} Chapitre(s) — {len(topics)} parties**")
+        
+        for chapter_name, sections in chapters_grouped.items():
+            total_min = sum(s.get("estimated_minutes", 30) for _, s in sections)
+            time_display = f"{total_min} min" if total_min < 60 else f"{total_min // 60}h{total_min % 60:02d}"
+            
+            with st.expander(f"📖 {chapter_name} ({len(sections)} parties — {time_display})", expanded=False):
+                for i, section in sections:
+                    col1, col2 = st.columns([5, 1])
+                    with col1:
+                        mins = section.get("estimated_minutes", 30)
+                        t_disp = f"{mins} min" if mins < 60 else f"{mins // 60}h{mins % 60:02d}"
+                        diff_stars = "⭐" * section.get("difficulty", 3)
+                        st.caption(f"📄 {section['name']} — {t_disp} — {diff_stars}")
+                    with col2:
+                        if st.button("🗑️", key=f"del_topic_{i}", help="Supprimer"):
+                            st.session_state.uploaded_resources["chapters"].pop(i)
+                            st.rerun()
     else:
-        st.caption("No topics added yet")
+        st.caption("Aucun chapitre ajouté")
     
-    # Exams list
+    # Exams list with linked chapters
     exams = st.session_state.uploaded_resources.get("exams", [])
     if exams:
-        st.markdown(f"**📝 Exams ({len(exams)})**")
+        st.markdown(f"**📝 Examens ({len(exams)})**")
         for i, exam in enumerate(exams):
-            col1, col2 = st.columns([4, 1])
-            with col1:
-                st.caption(f"• {exam['subject']} - {exam['date']}")
-            with col2:
-                if st.button("🗑️", key=f"del_exam_{i}", help="Remove"):
-                    st.session_state.uploaded_resources["exams"].pop(i)
-                    st.rerun()
+            with st.expander(f"📝 {exam['subject']} — {exam['date']}", expanded=False):
+                col1, col2 = st.columns([5, 1])
+                with col1:
+                    linked = exam.get("chapters", [])
+                    if linked:
+                        st.markdown(f"**Chapitres liés ({len(linked)}) :**")
+                        for ch_name in linked:
+                            st.caption(f"  📖 {ch_name}")
+                    else:
+                        st.caption("⚠️ Aucun chapitre lié")
+                with col2:
+                    if st.button("🗑️", key=f"del_exam_{i}", help="Supprimer"):
+                        st.session_state.uploaded_resources["exams"].pop(i)
+                        st.rerun()
     else:
-        st.caption("No exams added yet")
+        st.caption("Aucun examen ajouté")
     
     # Clear all button
     if topics or exams:
@@ -426,7 +647,8 @@ with st.sidebar:
                 "school_schedule": None,
                 "exam_schedule": None,
                 "chapters": [],
-                "exams": []
+                "exams": [],
+                "doc_ids": []
             }
             st.rerun()
     
@@ -441,6 +663,8 @@ with st.sidebar:
         
         if st.button("🗑️ Clear Plan", use_container_width=True):
             st.session_state.current_plan = None
+            st.session_state.current_plan_id = None
+            st.session_state.session_statuses = {}
             st.session_state.study_plan_messages = []
             st.session_state.collected_info = {}
             st.session_state.info_complete = False
@@ -521,11 +745,12 @@ with tab1:
                             "include_review_sessions": True,
                             "topics": st.session_state.uploaded_resources.get("chapters", []),
                             "exams": st.session_state.uploaded_resources.get("exams", []),
-                            "school_schedule": st.session_state.uploaded_resources.get("school_schedule")
+                            "school_schedule": st.session_state.uploaded_resources.get("school_schedule"),
+                            "doc_ids": st.session_state.uploaded_resources.get("doc_ids", [])
                         }
                         
                         response = requests.post(
-                            "http://localhost:8000/api/study-plan/generate",
+                            "http://localhost:8000/api/v1/study-plan/generate",
                             json=request_data,
                             timeout=60
                         )
@@ -534,6 +759,8 @@ with tab1:
                             result = response.json()
                             if result.get("success"):
                                 st.session_state.current_plan = result.get("plan")
+                                st.session_state.current_plan_id = result.get("plan_id")
+                                st.session_state.session_statuses = {}
                                 st.balloons()
                                 st.rerun()
                             else:
@@ -560,7 +787,7 @@ with tab1:
                     resources = st.session_state.uploaded_resources
                     
                     response = requests.post(
-                        "http://localhost:8000/api/study-plan/chat",
+                        "http://localhost:8000/api/v1/study-plan/chat",
                         json={
                             "session_id": st.session_state.study_plan_session_id,
                             "user_id": "default",
@@ -568,10 +795,12 @@ with tab1:
                             "model": model,
                             "provider_type": provider,
                             "api_key": api_key or None,
-                            # Include resources so agent knows about them
-                            "uploaded_topics": [ch["name"] for ch in resources.get("chapters", [])],
-                            "uploaded_exams": resources.get("exams", []),
-                            "school_schedule": resources.get("school_schedule")
+                            "uploaded_resources": {
+                                "chapters": resources.get("chapters", []),
+                                "exams": resources.get("exams", []),
+                                "school_schedule": resources.get("school_schedule"),
+                                "doc_ids": resources.get("doc_ids", [])
+                            }
                         },
                         timeout=30
                     )
@@ -580,7 +809,7 @@ with tab1:
                         result = response.json()
                         st.session_state.study_plan_messages.append({
                             "role": "assistant",
-                            "content": result.get("message", "Processing...")
+                            "content": result.get("response", "Processing...")
                         })
                         st.session_state.collected_info = result.get("collected_info", {})
                         st.session_state.info_complete = result.get("info_complete", False)
@@ -598,26 +827,6 @@ with tab1:
             st.rerun()
     
     with col2:
-        st.markdown("### 📋 Collected Info")
-        
-        info = st.session_state.collected_info
-        
-        if info.get("curriculum_topics"):
-            st.markdown("**📚 Topics:**")
-            for t in info["curriculum_topics"][:5]:
-                st.markdown(f"• {t}")
-        
-        if info.get("target_date"):
-            st.markdown(f"**📅 Target:** {info['target_date']}")
-        
-        if info.get("availability"):
-            st.markdown("**⏰ Available:**")
-            for day, times in info["availability"].items():
-                if times:
-                    time_str = ', '.join(times) if isinstance(times, list) else times
-                    st.markdown(f"• {day.title()}: {time_str}")
-        
-        st.divider()
         st.markdown("### ⚡ Quick Add")
         
         if st.session_state.uploaded_resources.get("chapters"):
@@ -649,47 +858,135 @@ with tab2:
                     by_date[d] = []
                 by_date[d].append(s)
             
-            # Display
-            for date_str in sorted(by_date.keys()):
+            if "selected_date" not in st.session_state:
+                st.session_state.selected_date = sorted(by_date.keys())[0] if by_date else None
+            
+            # Calendar view - day selector
+            st.markdown("**📆 Select a day:**")
+            date_cols = st.columns(min(7, len(by_date)))
+            for idx, date_str in enumerate(sorted(by_date.keys())):
                 try:
                     date_obj = datetime.datetime.strptime(date_str, "%Y-%m-%d").date()
-                    day_display = date_obj.strftime("%A, %B %d")
+                    day_name = date_obj.strftime("%a")
+                    day_num = date_obj.strftime("%d")
                 except:
-                    day_display = date_str
+                    day_name = "?"
+                    day_num = date_str
                 
-                st.markdown(f'<div class="day-header">📅 {day_display}</div>', unsafe_allow_html=True)
+                with date_cols[idx % 7]:
+                    btn_label = f"{day_name}\\n{day_num}"
+                    is_selected = date_str == st.session_state.selected_date
+                    btn_type = "primary" if is_selected else "secondary"
+                    
+                    if st.button(btn_label, key=f"day_{date_str}", use_container_width=True, type=btn_type):
+                        st.session_state.selected_date = date_str
+                        st.rerun()
+            
+            st.divider()
+            
+            # Show selected day's sessions
+            if st.session_state.selected_date and st.session_state.selected_date in by_date:
+                day_sessions = by_date[st.session_state.selected_date]
+                selected_date_obj = datetime.datetime.strptime(st.session_state.selected_date, "%Y-%m-%d").date()
+                st.markdown(f"**📅 {selected_date_obj.strftime('%A, %B %d, %Y')}**")
                 
-                for s in sorted(by_date[date_str], key=lambda x: x.get("start_time", "")):
-                    stype = s.get("type", "study").lower()
+                st.markdown(f"**😊 {len([s for s in day_sessions if 'break' not in s.get('type', s.get('session_type', '')).lower()])} study sessions**")
+                
+                for s in sorted(day_sessions, key=lambda x: x.get("start_time", "")):
+                    stype = s.get("type", s.get("session_type", "study")).lower()
                     subject = s.get("subject", "Study")
-                    topic = s.get("topic", "")
-                    color = s.get("color", "#667eea")
+                    topic = s.get("topic", s.get("topic_name", ""))
                     start = s.get("start_time", "")
                     end = s.get("end_time", "")
+                    sid = s.get("session_id", s.get("id", ""))
+                    objectives = s.get("objectives", [])
+                    status = st.session_state.session_statuses.get(sid, s.get("status", "scheduled"))
+                    is_makeup = s.get("is_makeup_session", False)
                     
-                    # Icon based on type
-                    icon = "📖"
-                    css_extra = ""
+                    # Display session as a container
                     if "break" in stype:
-                        icon = "☕"
-                        css_extra = "subject-break"
-                    elif "review" in stype:
-                        icon = "🔄"
-                        css_extra = "subject-review"
-                    
-                    st.markdown(f"""
-                    <div class="schedule-item {css_extra}" style="border-left-color: {color};">
-                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
-                            <div>
-                                <span class="time-badge">{start} - {end}</span>
-                                <span style="margin-left: 10px; font-weight: 600;">{icon} {subject}</span>
-                            </div>
-                            <div style="color: #666; font-size: 0.9em;">
-                                {topic}
-                            </div>
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                        st.info(f"☕ **Break** · {start} - {end}")
+                    else:
+                        # Create session card
+                        with st.container(border=True):
+                            col1, col2, col3 = st.columns([2, 1, 1])
+                            
+                            with col1:
+                                makeup_badge = " 🔄 [MAKEUP]" if is_makeup else ""
+                                st.markdown(f"**{start} - {end}** {subject}{makeup_badge}")
+                                if topic:
+                                    st.caption(topic)
+                                
+                                # Show objectives
+                                if objectives:
+                                    with st.expander("📋 Learning objectives", expanded=False):
+                                        for obj in objectives[:5]:
+                                            st.write(f"• {obj}")
+                            
+                            with col2:
+                                # Status display
+                                if status == "completed":
+                                    st.success("✅ Done")
+                                elif status == "missed":
+                                    st.error("❌ Missed")
+                                else:
+                                    st.write("⏳ Pending")
+                            
+                            with col3:
+                                # Action buttons (only for scheduled study sessions)
+                                if "break" not in stype and status == "scheduled":
+                                    if st.button("✅", key=f"done_{sid}", help="Mark as done"):
+                                        st.session_state.session_statuses[sid] = "completed"
+                                        if st.session_state.current_plan_id:
+                                            try:
+                                                import requests
+                                                requests.post(
+                                                    "http://localhost:8000/api/v1/study-plan/mark-session",
+                                                    json={"plan_id": st.session_state.current_plan_id, "session_id": sid, "status": "completed"},
+                                                    timeout=10
+                                                )
+                                            except:
+                                                pass
+                                        st.rerun()
+                                    
+                                    if st.button("❌", key=f"miss_{sid}", help="Mark as missed"):
+                                        st.session_state.session_statuses[sid] = "missed"
+                                        if st.session_state.current_plan_id:
+                                            try:
+                                                import requests
+                                                with st.spinner("🔄 Réorganisation de l'emploi du temps..."):
+                                                    resp = requests.post(
+                                                        "http://localhost:8000/api/v1/study-plan/mark-session",
+                                                        json={"plan_id": st.session_state.current_plan_id, "session_id": sid, "status": "missed"},
+                                                        timeout=30
+                                                    )
+                                                    if resp.status_code == 200:
+                                                        result = resp.json()
+                                                        if result.get("rescheduled"):
+                                                            # Replace entire plan with rebuilt schedule
+                                                            if result.get("plan") and result["plan"].get("sessions"):
+                                                                st.session_state.current_plan["sessions"] = result["plan"]["sessions"]
+                                                                if result["plan"].get("discipline_metrics"):
+                                                                    st.session_state.current_plan["discipline_metrics"] = result["plan"]["discipline_metrics"]
+                                                                # Reset session statuses for new sessions
+                                                                st.session_state.session_statuses = {}
+                                                                for s2 in result["plan"]["sessions"]:
+                                                                    s2_status = s2.get("status", "scheduled")
+                                                                    if s2_status in ("completed", "missed"):
+                                                                        st.session_state.session_statuses[s2.get("session_id", "")] = s2_status
+                                                            elif result.get("new_sessions"):
+                                                                # Fallback: just append new sessions
+                                                                current_sessions = st.session_state.current_plan.get("sessions", [])
+                                                                current_sessions.extend(result["new_sessions"])
+                                                                st.session_state.current_plan["sessions"] = current_sessions
+                                                            
+                                                            msg = result.get("message", "Emploi du temps réorganisé !")
+                                                            st.toast(f"🔄 {msg}")
+                                                        else:
+                                                            st.toast("⚠️ Session marquée manquée, mais réorganisation échouée")
+                                            except Exception as e:
+                                                st.toast(f"⚠️ Erreur: {e}")
+                                        st.rerun()
         else:
             st.info("No sessions yet.")
     else:
@@ -700,7 +997,7 @@ with tab2:
             st.rerun()
 
 with tab3:
-    st.markdown("### 📊 Analytics")
+    st.markdown("### 📊 Analytics & Progress")
     
     if st.session_state.current_plan:
         sessions = st.session_state.current_plan.get("sessions", [])
@@ -708,9 +1005,14 @@ with tab3:
         # Stats
         col1, col2, col3, col4 = st.columns(4)
         
-        study_sessions = [s for s in sessions if "break" not in s.get("type", "").lower()]
-        breaks = [s for s in sessions if "break" in s.get("type", "").lower()]
-        unique_dates = len(set(s.get("date", "") for s in sessions))
+        study_sessions = [s for s in sessions if "break" not in s.get("type", s.get("session_type", "")).lower()]
+        breaks = [s for s in sessions if "break" in s.get("type", s.get("session_type", "")).lower()]
+        unique_dates = len(set(s.get("date", s.get("scheduled_date", "")) for s in sessions))
+        
+        # Count completed and missed
+        completed_count = sum(1 for s in study_sessions if st.session_state.session_statuses.get(s.get("session_id", s.get("id", "")), s.get("status", "")) == "completed")
+        missed_count = sum(1 for s in study_sessions if st.session_state.session_statuses.get(s.get("session_id", s.get("id", "")), s.get("status", "")) == "missed")
+        makeup_count = sum(1 for s in study_sessions if s.get("is_makeup_session", False))
         
         # Calculate hours
         total_hours = 0
@@ -754,6 +1056,23 @@ with tab3:
                 <div>Days</div>
             </div>
             """, unsafe_allow_html=True)
+        
+        # Progress tracking
+        st.divider()
+        st.markdown("#### 📈 Progress Tracking")
+        pcol1, pcol2, pcol3, pcol4 = st.columns(4)
+        with pcol1:
+            st.metric("✅ Completed", completed_count)
+        with pcol2:
+            st.metric("❌ Missed", missed_count)
+        with pcol3:
+            st.metric("🔄 Makeup", makeup_count)
+        with pcol4:
+            completion_rate = round(completed_count / len(study_sessions) * 100, 1) if study_sessions else 0
+            st.metric("📊 Rate", f"{completion_rate}%")
+        
+        if study_sessions:
+            st.progress(completed_count / len(study_sessions))
         
         st.divider()
         

@@ -89,26 +89,28 @@ async def upload_document(file: UploadFile = File(...)):
     """
     Upload a document to the knowledge base.
     
-    Supported formats: PDF, TXT
+    Supported formats: PDF, TXT, PNG, JPG, JPEG
     
     The document will be:
     1. Saved to the uploads directory
-    2. Processed and split into chunks
+    2. Processed and split into chunks (with OCR if needed)
     3. Embedded and stored in the vector database
+    4. Returns extracted text for user verification
     """
     # Validate file type
     filename_lower = file.filename.lower()
-    if not (filename_lower.endswith(".pdf") or filename_lower.endswith(".txt")):
+    ALLOWED_EXTENSIONS = ('.pdf', '.txt', '.png', '.jpg', '.jpeg')
+    if not any(filename_lower.endswith(ext) for ext in ALLOWED_EXTENSIONS):
         raise HTTPException(
             status_code=400, 
-            detail="Only PDF and TXT files are currently supported"
+            detail=f"Supported formats: {', '.join(ALLOWED_EXTENSIONS)}"
         )
     
     # Generate unique document ID
     doc_id = str(uuid.uuid4())
     
     # Get file extension
-    ext = ".pdf" if filename_lower.endswith(".pdf") else ".txt"
+    ext = '.' + filename_lower.rsplit('.', 1)[-1]
     
     # Save file
     save_path = os.path.join(UPLOAD_DIR, f"{doc_id}{ext}")
@@ -118,21 +120,33 @@ async def upload_document(file: UploadFile = File(...)):
             content = await file.read()
             f.write(content)
         
-        # Process and ingest document
-        chunk_count = ingest_document(save_path, doc_id=doc_id, title=file.filename)
+        # Process document (with OCR if needed)
+        from backend.services.document_processor import DocumentProcessor
+        processor = DocumentProcessor()
+        process_result = processor.process_document(save_path)
+        extracted_text = process_result.get('text', '')
+        metadata = process_result.get('metadata', {})
+        ocr_used = metadata.get('ocr_used', False)
         
-        # Extract topics if it's a text file (syllabus)
+        # Ingest into vector store (only for text-bearing documents)
+        chunk_count = 0
+        if extracted_text.strip():
+            chunk_count = ingest_document(save_path, doc_id=doc_id, title=file.filename)
+        
+        # Extract topics
         extracted_topics = []
-        if ext == ".txt":
-            with open(save_path, "r", encoding="utf-8") as f:
-                text_content = f.read()
-            extracted_topics = extract_topics_from_text(text_content)
+        if extracted_text.strip():
+            extracted_topics = extract_topics_from_text(extracted_text)
         
         return DocumentUploadResponse(
             doc_id=doc_id, 
             filename=file.filename,
-            message=f"Document uploaded and indexed successfully ({chunk_count} chunks)",
-            topics=extracted_topics
+            message=f"Document uploaded and indexed successfully ({chunk_count} chunks)"
+                    + (" [OCR used]" if ocr_used else ""),
+            topics=extracted_topics,
+            chunks_count=chunk_count,
+            extracted_text=extracted_text[:3000] if extracted_text else "",
+            ocr_used=ocr_used
         )
         
     except Exception as e:

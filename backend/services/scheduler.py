@@ -236,12 +236,30 @@ class StudyScheduler:
         return (hour, minute)
     
     def _calculate_priorities(self):
-        """Calculate chapter priorities based on exam dates."""
+        """Calculate chapter priorities based on exam dates and linked chapters."""
         for exam in self.exams:
             days_until_exam = (exam.date - self.start_date).days
             
             for chapter in self.chapters:
-                if chapter.id in exam.chapters or chapter.name in exam.chapters:
+                # Check if chapter is linked to this exam
+                # Match by id, name, or partial name match
+                is_linked = False
+                chapter_name_lower = chapter.name.lower()
+                
+                for exam_ch in exam.chapters:
+                    exam_ch_lower = str(exam_ch).lower()
+                    if (chapter.id == exam_ch 
+                        or chapter.name == exam_ch
+                        or exam_ch_lower in chapter_name_lower
+                        or chapter_name_lower in exam_ch_lower):
+                        is_linked = True
+                        break
+                
+                # Also link by subject match
+                if not is_linked and chapter.subject.lower() == exam.subject.lower():
+                    is_linked = True
+                
+                if is_linked:
                     # Higher priority for closer exams
                     if days_until_exam <= 7:
                         chapter.priority = Priority.CRITICAL

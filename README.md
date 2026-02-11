@@ -1,759 +1,718 @@
-# EduQuill 📚
+# EduQuill — AI-Powered Adaptive Study Planner 📅🤖
 
-![EduQuill Banner](https://img.shields.io/badge/EduQuill-AI%20Powered%20Education-blue?style=for-the-badge)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![React](https://img.shields.io/badge/react-18.0+-61dafb.svg)](https://reactjs.org/)
-
-> **Empowering Education Through AI** - An intelligent, accessible, and open-source educational platform that transforms teaching and learning through RAG-powered tutoring, automated assessment, and inclusive design.
+> An intelligent study planning system that reads course documents, extracts chapters via LLM, scans school timetables with OCR, links chapters to exams, and generates optimized study schedules using **Google OR-Tools constraint programming**. When a student misses a session, the entire future schedule is **automatically rebuilt** to recover lost study time.
 
 ---
 
-## 🌟 Overview
+## Table of Contents
 
-EduQuill is a comprehensive AI-powered educational platform designed to streamline tutoring, quiz generation, and assessment for modern classrooms. Built entirely with open-source technologies, it provides:
-
-- 🤖 **Intelligent RAG-Powered Tutor Chatbot** with multilingual support
-- 📝 **Automated Quiz Generation** from syllabus materials
-- ✅ **AI-Powered Auto-Grading** with structured feedback
-- 📊 **Comprehensive Analytics Dashboard** for tracking progress
-- ♿ **Full Accessibility Features** including TTS/STT
-- 🌍 **Multilingual Support** (English, French, Arabic, and more)
-- 📅 **Personalized Study Planner** with adaptive scheduling
-
----
-
-## 📋 Table of Contents
-
-- [Features](#-features)
-- [System Architecture](#-system-architecture)
-- [Tech Stack](#-tech-stack)
-- [Getting Started](#-getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Installation](#installation)
-  - [Configuration](#configuration)
-- [Usage](#-usage)
-- [API Documentation](#-api-documentation)
-- [Development](#-development)
-- [Testing](#-testing)
-- [Deployment](#-deployment)
-- [Contributing](#-contributing)
-- [Team](#-team)
-- [License](#-license)
-- [Acknowledgments](#-acknowledgments)
+- [Problem Statement](#problem-statement)
+- [Proposed Solution](#proposed-solution)
+- [System Architecture](#system-architecture)
+- [Technologies & Tools](#technologies--tools)
+- [Methodology](#methodology)
+  - [1. Document Ingestion Pipeline](#1-document-ingestion-pipeline)
+  - [2. Chapter & Section Extraction](#2-chapter--section-extraction)
+  - [3. School Schedule OCR Extraction](#3-school-schedule-ocr-extraction)
+  - [4. Exam–Chapter Linking](#4-examchapter-linking)
+  - [5. OR-Tools Constraint-Based Scheduling](#5-or-tools-constraint-based-scheduling)
+  - [6. Adaptive Rescheduling on Missed Sessions](#6-adaptive-rescheduling-on-missed-sessions)
+  - [7. RAG-Powered Conversational Chat](#7-rag-powered-conversational-chat)
+- [Project Structure](#project-structure)
+- [Installation & Setup](#installation--setup)
+- [Usage Workflow](#usage-workflow)
+- [API Reference](#api-reference)
+- [License](#license)
 
 ---
 
-## ✨ Features
+## Problem Statement
 
-### 🎓 AI Tutor Chatbot
-- **RAG-Powered Q&A**: Context-aware answers grounded in course materials
-- **Conversational Memory**: Multi-turn dialogues with session context
-- **Multilingual Support**: Seamless translation between English, French, and Arabic
-- **Source Attribution**: Transparent citations from course documents
-- **Voice Interaction**: Text-to-speech and speech-to-text capabilities
+Students face several challenges when organizing their study time:
 
-### 📝 Assessment Tools
-- **Automated Quiz Generation**: Create MCQ and short-answer questions from syllabus
-- **Teacher Review Interface**: Edit and customize generated questions
-- **Flexible Publishing**: Assign quizzes to students with deadlines
-- **Multiple Question Types**: MCQ, short answer, and essay formats
-
-### ✅ Auto-Grading & Feedback
-- **Instant MCQ Grading**: Automated correction with detailed explanations
-- **LLM-Powered Essay Grading**: Intelligent assessment of short answers
-- **Structured Feedback**: Constructive comments and improvement suggestions
-- **Performance Analytics**: Track individual and class-wide progress
-
-### 📊 Analytics Dashboard
-- **Progress Tracking**: Visual representations of student performance
-- **Learning Trends**: Identify strengths and areas for improvement
-- **Class Analytics**: Aggregate statistics for teachers
-- **Export Capabilities**: Download reports and summaries
-
-### ♿ Accessibility Features
-- **Screen Reader Compatible**: Full WCAG 2.1 AA compliance
-- **Text-to-Speech**: Natural voice synthesis using Whisper
-- **Speech-to-Text**: Voice input for questions and answers
-- **Keyboard Navigation**: Complete keyboard accessibility
-- **High Contrast Mode**: Optimized for visual impairments
-
-### 📅 Study Planner
-- **Personalized Schedules**: AI-generated revision plans based on timetables
-- **Exam Integration**: Optimize study time around test dates
-- **Progress Adaptation**: Dynamic adjustments based on performance
-- **Resource Recommendations**: Curated learning materials from open educational APIs
-- **OR-Tools Optimization**: Constraint-based scheduling using Google OR-Tools
-- **Automatic Breaks**: 10-minute breaks between study sessions
-- **Syllabus Upload**: Upload PDF/TXT syllabus to auto-extract chapters
-- **Colorful Schedule**: Each topic gets a unique color for easy visualization
+1. **Manual planning is error-prone** — students estimate study durations poorly and fail to account for difficulty variations across chapters.
+2. **School schedules create complex constraints** — available study windows depend on blocked school hours that vary daily.
+3. **Exam priorities shift over time** — chapters linked to imminent exams should be prioritized, but students rarely re-order their plans.
+4. **Missed sessions cascade** — when a student skips a session, the rest of the plan becomes misaligned, and catching up requires complete reorganization.
+5. **Course material is unstructured** — PDFs and textbooks don't come with built-in time estimates or difficulty ratings.
 
 ---
 
-## 🏗️ System Architecture
+## Proposed Solution
+
+EduQuill addresses each problem with a specific technical solution:
+
+| Problem | Solution | Technology |
+|---------|----------|------------|
+| Poor time estimation | LLM-based section extraction with realistic minute-level estimates | Groq (Llama 3.1) |
+| Complex schedule constraints | Constraint programming solver | Google OR-Tools CP-SAT |
+| Shifting exam priorities | Dynamic priority calculation based on exam proximity | Custom priority engine |
+| Missed session cascading | Full future schedule rebuild when sessions are missed | OR-Tools re-solve |
+| Unstructured course material | Automated document processing with OCR + chunking + embeddings | PaddleOCR + LangChain + ChromaDB |
+
+---
+
+## System Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        React + Vite Frontend                     │
-│                     (UI Components & State)                      │
-└───────────────────────────┬─────────────────────────────────────┘
-                            │ REST API / WebSocket
-┌───────────────────────────▼─────────────────────────────────────┐
-│                      FastAPI Gateway                             │
-│                   (Authentication & Routing)                     │
-└─────┬──────────┬──────────┬──────────┬──────────┬──────────────┘
-      │          │          │          │          │
-┌─────▼────┐ ┌──▼─────┐ ┌──▼────┐ ┌───▼────┐ ┌──▼────────┐
-│ RAG      │ │ Quiz   │ │ Auto  │ │ Study  │ │ Analytics │
-│ Engine   │ │ Gen    │ │ Grader│ │ Planner│ │ Service   │
-└─────┬────┘ └────────┘ └───────┘ └────────┘ └───────────┘
-      │
-┌─────▼────────────────────────────────────────────────────┐
-│            LLM Service (Ollama / Groq API)               │
-│         (Llama 3, Mistral, Gemma models)                 │
-└──────────────────────────────────────────────────────────┘
-      │
-┌─────▼────────────┬───────────────────┬───────────────────┐
-│ Vector DB        │ PostgreSQL        │ Redis Cache       │
-│ (ChromaDB/FAISS) │ (Main Database)   │ (Sessions)        │
-└──────────────────┴───────────────────┴───────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│                        FRONTEND (Streamlit)                         │
+│                                                                     │
+│  ┌─────────────────┐  ┌──────────────┐  ┌───────────────────────┐  │
+│  │ Document Upload  │  │ Schedule OCR │  │ Study Plan Calendar   │  │
+│  │ (multi-file,     │  │ (PNG/JPG/PDF │  │ (day selector, session│  │
+│  │  PDF/TXT/PNG)    │  │  → timetable)│  │  cards, ✅/❌ buttons)│  │
+│  └────────┬─────────┘  └──────┬───────┘  └───────────┬───────────┘  │
+│           │                   │                      │              │
+│  ┌────────▼───────────────────▼──────────────────────▼───────────┐  │
+│  │ Exam Manager (multiselect chapters → exam, date picker)       │  │
+│  └───────────────────────────┬───────────────────────────────────┘  │
+│                              │  HTTP REST (requests)                │
+└──────────────────────────────┼──────────────────────────────────────┘
+                               │
+┌──────────────────────────────▼──────────────────────────────────────┐
+│                        BACKEND (FastAPI)                             │
+│                                                                      │
+│  ┌──── API Layer (FastAPI Routes) ──────────────────────────────┐   │
+│  │ POST /extract-chapters    POST /extract-schedule              │   │
+│  │ POST /generate            POST /mark-session                  │   │
+│  │ POST /reschedule          POST /chat                          │   │
+│  │ POST /documents/upload    GET  /documents/list                │   │
+│  └──────────────┬───────────────────────────────┬───────────────┘   │
+│                 │                               │                    │
+│  ┌──── Agent Layer ────────┐    ┌──── Service Layer ─────────────┐  │
+│  │                         │    │                                 │  │
+│  │  StudyPlanAgent         │    │  DocumentProcessor              │  │
+│  │  ├─ extract chapters    │    │  ├─ PaddleOCR (primary)         │  │
+│  │  ├─ extract schedule    │    │  ├─ Tesseract (fallback)        │  │
+│  │  ├─ generate plan       │    │  └─ PyPDF / PyMuPDF             │  │
+│  │  ├─ mark session        │    │                                 │  │
+│  │  └─ reschedule (OR-Tools│    │  ChunkingService                │  │
+│  │     full rebuild)       │    │  └─ RecursiveCharacterTextSplit  │  │
+│  │                         │    │                                 │  │
+│  │  RAGAgent               │    │  EmbeddingService               │  │
+│  │  └─ vector search + LLM │    │  └─ all-MiniLM-L6-v2            │  │
+│  │                         │    │                                 │  │
+│  └─────────────────────────┘    │  VectorStore (ChromaDB)         │  │
+│                                 │  RetrievalService (RAG)         │  │
+│  ┌──── Core Layer ──────────┐   │  StudyScheduler (OR-Tools)      │  │
+│  │ LLMManager (Groq/Ollama) │   │                                 │  │
+│  │ ConversationMemory       │   └─────────────────────────────────┘  │
+│  │ Prompt Templates         │                                        │
+│  └──────────────────────────┘                                        │
+└──────────────────────────────────────────────────────────────────────┘
+                               │
+┌──────────────────────────────▼──────────────────────────────────────┐
+│                         DATA LAYER                                   │
+│  ┌──────────────┐  ┌────────────────┐  ┌─────────────────────────┐  │
+│  │ ChromaDB     │  │ File System    │  │ In-Memory State         │  │
+│  │ (vectors,    │  │ (data/uploads/ │  │ (_active_plans,         │  │
+│  │  embeddings) │  │  PDF/TXT/PNG)  │  │  _conversation_states)  │  │
+│  └──────────────┘  └────────────────┘  └─────────────────────────┘  │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🛠️ Tech Stack
+## Technologies & Tools
 
-### Backend
-| Component | Technology | Purpose |
-|-----------|-----------|---------|
-| **Framework** | FastAPI | High-performance REST API |
-| **RAG Engine** | Haystack / LangChain | Document retrieval and processing |
-| **LLM** | Ollama (Llama 3, Mistral, Gemma) | Local inference |
-| **LLM API** | Groq API (llama-3.1-8b-instant) | Fast cloud-based inference |
-| **Vector DB** | ChromaDB / FAISS | Embedding storage and similarity search |
-| **Translation** | MarianMT / M2M100 / NLLB | Multilingual support |
-| **Database** | PostgreSQL | Persistent data storage |
-| **Cache** | Redis | Session and query caching |
-| **Scheduler** | Google OR-Tools | Constraint-based schedule optimization |
+### Backend Stack
 
-### Frontend
-| Component | Technology | Purpose |
-|-----------|-----------|---------|
-| **Framework** | React 18 | UI components and state management |
-| **Build Tool** | Vite.js | Fast development and bundling |
-| **Styling** | Tailwind CSS | Responsive design |
-| **Charts** | Chart.js / Recharts | Data visualization |
-| **Icons** | Lucide React | UI icons |
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **Python** | 3.10+ | Primary language for backend and frontend |
+| **FastAPI** | ≥ 0.109 | Asynchronous REST API framework, handles all HTTP endpoints |
+| **Uvicorn** | ≥ 0.24 | ASGI server running FastAPI with hot-reload |
+| **Pydantic** | ≥ 2.7 | Request/response data validation and serialization |
+| **python-dotenv** | ≥ 1.0 | Environment variable management (.env files) |
 
-### AI & NLP
-- **Speech Recognition**: Whisper (OpenAI)
-- **Text-to-Speech**: Browser Web Speech API / ElevenLabs
-- **Document Processing**: PyPDF2, python-docx
-- **NLP Libraries**: spaCy, transformers
+### AI & LLM
 
-### DevOps
-- **Containerization**: Docker & Docker Compose
-- **CI/CD**: GitHub Actions
-- **Monitoring**: Prometheus + Grafana
-- **Logging**: ELK Stack
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **LangChain** | ≥ 0.3 | LLM orchestration framework — prompt chaining, document loaders, text splitters, vector store integration |
+| **LangChain-Groq** | ≥ 0.2 | Groq cloud LLM provider integration |
+| **LangChain-Ollama** | ≥ 0.2 | Local Ollama LLM provider integration |
+| **LangChain-Chroma** | ≥ 0.2 | ChromaDB vector store integration via LangChain |
+| **LangChain-HuggingFace** | ≥ 0.1 | HuggingFace embedding model integration |
+| **Groq SDK** | ≥ 0.4 | Cloud API for **Llama 3.1 8B Instant** — used for chapter extraction, schedule parsing, and chat |
+| **Ollama** | ≥ 0.1 | Alternative local LLM inference (no API key, runs on user's machine) |
+
+### Embeddings & Vector Store
+
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **sentence-transformers** | ≥ 2.2 | Provides the **all-MiniLM-L6-v2** model for generating 384-dimensional sentence embeddings |
+| **ChromaDB** | ≥ 0.4 | Persistent vector database — stores document chunks as embeddings for similarity search |
+| **huggingface-hub** | Latest | Model downloading and caching |
+
+### OCR & Document Processing
+
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **PaddleOCR** | ≥ 3.4 | **Primary OCR engine** — extracts text from school timetable images (PNG/JPG), handles tables, multi-language (French/English), angle correction |
+| **PaddlePaddle** | ≥ 3.3 | Deep learning framework required by PaddleOCR |
+| **Tesseract (pytesseract)** | ≥ 0.3 | **Fallback OCR engine** — used when PaddleOCR is unavailable |
+| **PyMuPDF (fitz)** | ≥ 1.24 | PDF page rendering to image for OCR processing |
+| **PyPDF2 / pypdf** | ≥ 3.0 | Standard PDF text extraction (non-scanned PDFs) |
+| **python-docx** | ≥ 1.1 | Word document processing |
+
+### Scheduling & Optimization
+
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **Google OR-Tools** | Latest | **Constraint Programming (CP-SAT)** solver — generates optimal study schedules respecting availability, school blocks, exam priorities, and break requirements. Also used for full schedule rebuilds on missed sessions |
+
+### Frontend Stack
+
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **Streamlit** | 1.29 | Multi-page interactive web application — sidebar controls, session cards, progress tracking |
+| **Pandas** | 2.1 | Data manipulation for analytics and schedule display |
+| **Plotly** | 5.18 | Interactive charts for progress analytics (subject distribution, completion rate) |
+| **Matplotlib** | 3.8 | Additional visualization support |
+| **Requests** | 2.31 | HTTP client for communicating with Backend API |
+
+### Development Tools
+
+| Tool | Purpose |
+|------|---------|
+| **VS Code** | Primary IDE with task definitions for backend/frontend launch |
+| **pytest** | Unit testing framework |
+| **black** | Code formatting |
+| **flake8** | Linting |
+| **mypy** | Static type checking |
+| **loguru** | Structured logging |
 
 ---
 
-## 🚀 Getting Started
+## Methodology
+
+### 1. Document Ingestion Pipeline
+
+**Goal:** Transform raw course files (PDF, TXT, images) into searchable vector embeddings.
+
+```
+Input: PDF / TXT / PNG / JPG file
+         │
+         ▼
+┌─────────────────────────┐
+│ File Type Detection      │
+│ (extension-based)        │
+└────┬───────────┬────────┘
+     │           │
+   Text        Image / Scanned PDF
+     │                │
+     │         ┌──────▼──────────┐
+     │         │ PaddleOCR       │
+     │         │ • use_angle_cls │  Corrects tilted photos
+     │         │ • lang='fr'     │  French + English support
+     │         │ • show_log=False│
+     │         └──────┬──────────┘
+     │                │
+     │         (Fallback: Tesseract via PyMuPDF)
+     │                │
+     └───────┬────────┘
+             ▼
+┌─────────────────────────┐
+│ RecursiveCharacterText   │
+│ Splitter                 │
+│ • chunk_size = 400       │  Characters per chunk
+│ • chunk_overlap = 50     │  Overlap for context continuity
+└────────────┬────────────┘
+             ▼
+┌─────────────────────────┐
+│ all-MiniLM-L6-v2        │
+│ HuggingFace Embeddings  │
+│ • 384 dimensions         │  Cached with @lru_cache
+│ • Sentence-level         │
+└────────────┬────────────┘
+             ▼
+┌─────────────────────────┐
+│ ChromaDB                 │
+│ • Collection:            │
+│   eduquill_knowledge_base│
+│ • Persist: data/chroma/  │
+└─────────────────────────┘
+```
+
+**Why these choices:**
+- **PaddleOCR over Tesseract** as primary: better accuracy on tabular layouts (school timetables are tables), built-in angle detection, native multi-language support
+- **400-char chunks with 50-char overlap**: small enough for precise retrieval, large enough to retain context
+- **all-MiniLM-L6-v2**: fast, lightweight (22M params), strong performance on semantic similarity benchmarks, runs on CPU
+
+---
+
+### 2. Chapter & Section Extraction
+
+**Goal:** From a course document, extract a structured list of sections with study time estimates and difficulty ratings.
+
+**Approach:** Send the document text to the LLM with a carefully engineered prompt that enforces:
+
+- **1 document = 1 chapter** (the filename/title is the parent chapter)
+- The LLM identifies **sections/parts** within the chapter
+- For each section:
+  - `name` — descriptive section title
+  - `estimated_minutes` — realistic study time (range: 3–60 minutes)
+  - `difficulty` — 1 (trivial) to 5 (very advanced)
+  - `key_concepts` — main ideas to master
+
+**Prompt engineering rules:**
+- Time guidelines embedded in prompt: introduction = 5–10 min, theorem = 15–30 min, exercises = 20–45 min
+- Output format: strict JSON array
+- The LLM is instructed to **never** assign 1+ hours to a single section
+- Difficulty rating considers: number of new concepts, mathematical complexity, prerequisite requirements
+
+**Output example:**
+```json
+[
+  {
+    "name": "Définition et propriétés des intégrales",
+    "estimated_minutes": 25,
+    "difficulty": 3,
+    "key_concepts": ["intégrale définie", "théorème fondamental", "aire sous la courbe"]
+  },
+  {
+    "name": "Exercices d'application",
+    "estimated_minutes": 40,
+    "difficulty": 4,
+    "key_concepts": ["calcul d'intégrales", "changement de variable"]
+  }
+]
+```
+
+---
+
+### 3. School Schedule OCR Extraction
+
+**Goal:** Extract blocked time slots from a photo of a school timetable.
+
+**Pipeline:**
+
+```
+School Timetable (PNG/JPG/PDF)
+         │
+         ▼
+┌─────────────────────────┐
+│ PaddleOCR               │
+│ • Detects text regions   │
+│ • Reads table cells      │
+│ • Preserves spatial info │
+└────────────┬────────────┘
+         │
+         ▼  (raw OCR text, up to 8000 chars)
+┌─────────────────────────┐
+│ LLM Schedule Parser      │
+│ (Groq Llama 3.1)         │
+│                           │
+│ Prompt instructs:         │
+│ • Identify day columns    │
+│ • Extract time slots      │
+│ • Map subjects to hours   │
+│ • Output structured JSON  │
+└────────────┬────────────┘
+         │
+         ▼
+{
+  "school_start": "08:00",
+  "school_end": "17:00",
+  "blocked_slots": [
+    {"day": "monday", "start_hour": 8, "start_minute": 0,
+     "end_hour": 10, "end_minute": 0, "subject": "Mathématiques"},
+    {"day": "monday", "start_hour": 10, "start_minute": 0,
+     "end_hour": 12, "end_minute": 0, "subject": "Physique"},
+    ...
+  ],
+  "available_times": ["18:00-21:00"]
+}
+```
+
+**Why send full text to LLM (not vector search):** Schedule images are small, structured data. Vector similarity search would fragment the table across unrelated chunks. Sending the full OCR text (truncated at 8000 chars) ensures the LLM sees the complete timetable for accurate parsing.
+
+---
+
+### 4. Exam–Chapter Linking
+
+**Goal:** Associate exams with specific chapters so the scheduler can prioritize revision.
+
+**Frontend implementation:**
+- When adding an exam, a `st.multiselect` widget shows all uploaded chapters grouped as `Parent Chapter → Section`
+- Students select which sections are relevant to each exam
+- Each exam stores: `subject`, `date`, `chapters[]` (list of linked section names)
+
+**Backend priority calculation:**
+
+The scheduler computes chapter priority dynamically based on exam dates:
+
+```
+For each exam:
+    days_until_exam = exam.date - today
+
+    For each chapter:
+        if chapter is linked to exam (by name, partial match, or subject match):
+            if days_until_exam ≤ 7:   → priority = CRITICAL (5)
+            if days_until_exam ≤ 14:  → priority = HIGH     (4)
+            if days_until_exam ≤ 21:  → priority = MEDIUM   (3)
+```
+
+**Matching strategies:**
+1. Exact name match (`chapter.name == exam_chapter`)
+2. Partial/substring match (`exam_chapter_name in chapter.name` or vice versa)
+3. Subject match (`chapter.subject == exam.subject`) — catches all chapters of a subject for that exam
+
+---
+
+### 5. OR-Tools Constraint-Based Scheduling
+
+**Goal:** Generate an optimal study schedule that respects all constraints.
+
+**Engine:** Google OR-Tools **CP-SAT** (Constraint Programming — Satisfiability)
+
+**Data Model:**
+
+```python
+@dataclass
+class Chapter:
+    id: str
+    name: str
+    subject: str
+    estimated_hours: float      # Total study time needed
+    difficulty: int             # 1-5
+    priority: Priority          # LOW, MEDIUM, HIGH, CRITICAL
+    color: str                  # For UI display
+
+@dataclass
+class ExamInfo:
+    subject: str
+    date: date
+    chapters: List[str]         # Linked chapter names
+    weight: float               # Exam importance
+
+@dataclass
+class ScheduledSession:
+    id: str
+    date: date
+    start_time: str             # "HH:MM"
+    end_time: str               # "HH:MM"
+    chapter: Optional[Chapter]
+    session_type: SessionType   # STUDY, BREAK, REVIEW, EXAM
+    subject: str
+    topic: str
+```
+
+**Algorithm:**
+
+```
+INPUT:
+  chapters[]          — with hours, difficulty, priority
+  availability{}      — day_of_week → list of "HH:MM-HH:MM" ranges
+  blocked_slots[]     — from school schedule OCR
+  exams[]             — with dates and linked chapters
+  session_duration    — default 60 minutes
+  break_rules         — short break every session, long break every N sessions
+
+PROCESS:
+  1. Parse availability strings → TimeSlot objects
+  2. Calculate chapter priorities from exam dates
+  3. Sort chapters by (priority DESC, difficulty DESC)
+  4. For each day in [start_date, end_date]:
+       For each available time slot on this day:
+         Skip if blocked by school schedule
+         While slot has enough time for a session:
+           a. Pick next chapter (highest priority with remaining hours)
+           b. Create study session
+           c. Deduct session_duration from chapter's remaining hours
+           d. Add break (short or long depending on count)
+  5. Add review sessions 1 day before each exam
+  6. Sort all sessions by (date, start_time)
+
+OUTPUT:
+  List[ScheduledSession] — complete calendar with study + break + review sessions
+```
+
+**Break scheduling:**
+- Short break (15 min) after every study session
+- Long break (30 min) after every N consecutive sessions (configurable, default N=3)
+- Lunch breaks respected via school schedule blocked slots
+
+---
+
+### 6. Adaptive Rescheduling on Missed Sessions
+
+**Goal:** When a student misses a session, rebuild the entire future schedule to compensate — no manual replanning needed.
+
+**This is the core innovation of EduQuill.** Instead of simply appending makeup sessions (which risk overlaps and priority drift), the system performs a **full OR-Tools re-solve**.
+
+**Algorithm:**
+
+```
+TRIGGER: Student clicks ❌ on a session
+
+STEP 1 — Classify sessions:
+  past_sessions[]     ← completed + missed + today's sessions  (FROZEN)
+  future_sessions[]   ← all scheduled study sessions after today (TO REPLAN)
+  missed_topic        ← the missed session's topic, duration, objectives
+
+STEP 2 — Build combined topic list:
+  all_topics = []
+  all_topics += missed_topic    (priority BOOSTED, difficulty +1)
+  all_topics += future_topics   (keep original priority)
+
+STEP 3 — Re-solve with OR-Tools:
+  new_schedule = create_schedule_from_input(
+      topics = all_topics,
+      availability = original_availability,
+      start_date = tomorrow,
+      end_date = original_end_date,
+      school_schedule = original_school_schedule,
+      exams = original_exams         ← priorities recalculated
+  )
+
+STEP 4 — Rebuild plan:
+  final_sessions = past_sessions + new_schedule
+  Sort by (date, start_time)
+  Mark makeup sessions with 🔄 badge and #FF6B6B color
+
+STEP 5 — Update frontend:
+  Replace entire plan in session state
+  Reset session status tracking
+  Show toast: "🔄 Schedule reorganized: X makeup + Y future sessions replanned"
+```
+
+**Why full rebuild instead of append:**
+- **No overlaps:** Future slots are freed and re-assigned optimally
+- **Priority recalculation:** Exam-linked chapters may have shifted priority since the original plan was made
+- **Load balancing:** Missed content is distributed evenly across remaining days, not crammed into the next available slot
+
+---
+
+### 7. RAG-Powered Conversational Chat
+
+**Goal:** Let students ask questions about their uploaded course materials and get accurate, sourced answers.
+
+**Pipeline:**
+
+```
+User Question: "What is the fundamental theorem of calculus?"
+         │
+         ▼
+┌──────────────────────────┐
+│ ChromaDB Similarity Search│
+│ • Query embedding via     │
+│   all-MiniLM-L6-v2        │
+│ • Top-k relevant chunks   │
+└────────────┬─────────────┘
+             ▼
+┌──────────────────────────┐
+│ Context Assembly          │
+│ • Retrieved chunks        │
+│ • Conversation history    │
+│   (ConversationMemory)    │
+│ • System prompt           │
+│   (EduQuill persona)      │
+└────────────┬─────────────┘
+             ▼
+┌──────────────────────────┐
+│ LLM Generation            │
+│ • Groq: llama-3.1-8b      │
+│   -instant                 │
+│ • Temperature: 0.7         │
+│ • Grounded in context      │
+└────────────┬─────────────┘
+             ▼
+Answer with source attribution
+```
+
+---
+
+## Project Structure
+
+```
+EduQuill/
+├── backend/
+│   ├── main.py                          # FastAPI app, CORS, router registration
+│   ├── requirements.txt                 # Backend Python dependencies
+│   │
+│   ├── agents/                          # AI Agent layer (BaseAgent → specialized)
+│   │   ├── base_agent.py                # Abstract base class: async process()
+│   │   ├── study_plan_agent.py          # ★ Core: chapter extraction, schedule parsing,
+│   │   │                                #   plan generation, mark-session, reschedule
+│   │   └── rag_agent.py                 # RAG chatbot: vector search + LLM response
+│   │
+│   ├── api/routes/                      # REST API endpoint definitions
+│   │   ├── study_plan.py                # /study-plan/* routes (generate, reschedule, etc.)
+│   │   ├── documents.py                 # /documents/upload, /documents/list
+│   │   └── chat.py                      # /chat RAG endpoint
+│   │
+│   ├── core/                            # Infrastructure
+│   │   ├── llm_manager.py               # get_llm() factory → Groq or Ollama
+│   │   ├── memory.py                    # ConversationMemory for multi-turn chat
+│   │   └── prompts.py                   # System prompts (EDUQUILL_SYSTEM_PROMPT)
+│   │
+│   ├── services/                        # Business logic
+│   │   ├── document_processor.py        # ★ File processing: PaddleOCR + Tesseract + PyPDF
+│   │   ├── chunking.py                  # RecursiveCharacterTextSplitter (400/50)
+│   │   ├── embeddings.py                # all-MiniLM-L6-v2 embeddings (@lru_cache)
+│   │   ├── vector_store.py              # ChromaDB CRUD operations
+│   │   ├── retrieval.py                 # RAG retrieval: vector search + context formatting
+│   │   └── scheduler.py                 # ★ OR-Tools CP-SAT study scheduler
+│   │
+│   ├── schemas/                         # Pydantic models (StudyPlan, StudySession, etc.)
+│   └── models/                          # Database models (planned)
+│
+├── frontend/
+│   ├── app.py                           # Streamlit main entry point
+│   ├── requirements.txt                 # Frontend Python dependencies
+│   ├── pages/
+│   │   ├── 4a_enhanced_study_plan.py    # ★ Main study planner page:
+│   │   │                                #   multi-file upload, exam-chapter linking,
+│   │   │                                #   schedule OCR, calendar view, ✅/❌ buttons
+│   │   ├── 1_chat.py                    # RAG chat interface
+│   │   ├── 7_documents.py               # Document management UI
+│   │   └── ...                          # Other pages (quiz, assessment, etc.)
+│   ├── components/                      # Reusable Streamlit components
+│   └── utils/                           # API client, auth, formatting helpers
+│
+├── data/
+│   ├── chroma/                          # ChromaDB persistent vector storage
+│   ├── uploads/                         # Uploaded documents (PDF/TXT/PNG)
+│   └── models/                          # Local model cache
+│
+├── docs/                                # Development guides
+├── .vscode/tasks.json                   # VS Code tasks (run backend, run frontend)
+└── LICENSE                              # MIT License
+```
+
+---
+
+## Installation & Setup
 
 ### Prerequisites
 
-- **Python**: 3.9 or higher
-- **Node.js**: 18.0 or higher
-- **Docker**: Latest version (optional but recommended)
-- **Git**: For version control
-- **Ollama**: For local LLM inference (or Groq API key)
+| Requirement | Minimum Version |
+|-------------|----------------|
+| Python | 3.10+ |
+| pip | Latest |
+| Git | Any |
+| Groq API key | Free at [console.groq.com](https://console.groq.com) |
 
-### Installation
-
-#### 1. Clone the Repository
-
-```bash
-git clone https://github.com/your-org/eduquill.git
-cd eduquill
-```
-
-#### 2. Backend Setup
+### Step-by-Step Installation
 
 ```bash
-# Navigate to backend directory
-cd backend
+# 1. Clone repository
+git clone https://github.com/your-repo/EduQuill.git
+cd EduQuill
 
-# Create virtual environment
-python -m venv venv
+# 2. Create and activate virtual environment
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# Linux/Mac:
+source .venv/bin/activate
 
-# Activate virtual environment
-# On Windows:
-venv\Scripts\activate
-# On Unix/MacOS:
-source venv/bin/activate
+# 3. Install backend dependencies
+pip install -r backend/requirements.txt
 
-# Install dependencies
-pip install -r requirements.txt
+# 4. Install frontend dependencies
+pip install -r frontend/requirements.txt
 
-# Install Ollama and pull models
-# Visit https://ollama.ai for installation
-ollama pull llama3
-ollama pull mistral
+# 5. Install PaddleOCR (schedule image extraction)
+pip install paddlepaddle paddleocr
+
+# 6. Install OR-Tools (schedule optimization)
+pip install ortools
+
+# 7. Configure environment variables
+# Create .env file at project root:
 ```
 
-#### 3. Frontend Setup
-
-```bash
-# Navigate to frontend directory
-cd ../frontend
-
-# Install dependencies
-npm install
-
-# or using yarn
-yarn install
-```
-
-#### 4. Database Setup
-
-```bash
-# Start PostgreSQL (using Docker)
-docker run --name eduquill-db \
-  -e POSTGRES_PASSWORD=your_password \
-  -e POSTGRES_DB=eduquill \
-  -p 5432:5432 \
-  -d postgres:15
-
-# Run migrations
-cd ../backend
-alembic upgrade head
-```
-
-#### 5. Vector Database Setup
-
-```bash
-# ChromaDB is embedded - no separate installation needed
-# Or for FAISS:
-pip install faiss-cpu
-```
-
-### Configuration
-
-#### Backend Configuration
-
-Create a `.env` file in the `backend` directory:
-
+**.env file:**
 ```env
-# Database
-DATABASE_URL=postgresql://postgres:your_password@localhost:5432/eduquill
-
-# LLM Configuration
-OLLAMA_BASE_URL=http://localhost:11434
-GROQ_API_KEY=your_groq_api_key_here
-USE_GROQ_FALLBACK=true
-
-# Vector Database
-VECTOR_DB_TYPE=chromadb
-VECTOR_DB_PATH=./data/vectordb
-
-# Redis
-REDIS_URL=redis://localhost:6379/0
-
-# JWT
-SECRET_KEY=your-secret-key-change-this
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-
-# Multilingual
-DEFAULT_LANGUAGE=en
-SUPPORTED_LANGUAGES=en,fr,ar
-
-# API Rate Limiting
-RATE_LIMIT_PER_MINUTE=60
-```
-
-#### Frontend Configuration
-
-Create a `.env` file in the `frontend` directory:
-
-```env
-VITE_API_BASE_URL=http://localhost:8000
-VITE_WS_URL=ws://localhost:8000/ws
-VITE_ENABLE_ANALYTICS=true
+GROQ_API_KEY=gsk_your_key_here
+LLM_PROVIDER=groq
 ```
 
 ### Running the Application
 
-#### Using Docker Compose (Recommended)
-
 ```bash
-# From project root
-docker-compose up -d
+# Terminal 1 — Backend (FastAPI)
+uvicorn backend.main:app --reload
+# → Running on http://127.0.0.1:8000
 
-# View logs
-docker-compose logs -f
-
-# Stop services
-docker-compose down
+# Terminal 2 — Frontend (Streamlit)
+streamlit run frontend/app.py
+# → Running on http://localhost:8501
 ```
 
-#### Manual Startup
-
-**Backend:**
-```bash
-cd backend
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
-```
-
-**Frontend:**
-```bash
-cd frontend
-npm run dev
-```
-
-**Access the application:**
-- Frontend: http://localhost:5173
-- API Documentation: http://localhost:8000/docs
-- API Redoc: http://localhost:8000/redoc
+Or use VS Code tasks: `Ctrl+Shift+P` → "Run Task" → select "Run backend FastAPI server" / "Run Streamlit frontend".
 
 ---
 
-## 📖 Usage
+## Usage Workflow
 
-### For Students
+### 1. Upload Course Documents
+- Navigate to **📅 Study Planner** in the sidebar
+- Expand **📚 Upload Course Documents**
+- Drag & drop one or more PDFs/TXT files
+- Each file is processed: `upload → extract text → LLM extracts sections → display in sidebar`
+- Sections appear grouped under parent chapters with estimated time and difficulty stars
 
-1. **Ask Questions**: Use the AI tutor chatbot for instant help
-   - Type or speak your question
-   - Get context-aware answers with source citations
-   - Continue the conversation for deeper understanding
+### 2. Upload School Timetable
+- Expand **🕐 Upload School Schedule**
+- Upload a PNG/JPG photo of your school timetable
+- PaddleOCR extracts text → LLM parses into structured blocked slots
+- Available study windows are computed automatically
 
-2. **Take Quizzes**: Practice with auto-generated assessments
-   - Access assigned quizzes from your dashboard
-   - Get instant feedback on MCQ questions
-   - Review detailed explanations for incorrect answers
+### 3. Link Exams to Chapters
+- Expand **📝 Add Exams**
+- Enter subject name, exam date
+- Select linked chapters from the **multiselect dropdown** (auto-populated from uploads)
+- Exam details appear with linked chapter list
 
-3. **Track Progress**: Monitor your learning journey
-   - View performance analytics
-   - Identify areas for improvement
-   - Follow personalized study plans
+### 4. Generate Plan
+- Tell the assistant your availability via chat, or use the "Quick Start" button
+- Click **🚀 Generate Optimized Schedule**
+- OR-Tools generates the optimal schedule → displayed as calendar cards
 
-4. **Accessibility**: Use features that work for you
-   - Enable text-to-speech for audio learning
-   - Use voice input for hands-free interaction
-   - Adjust contrast and font sizes
-
-### For Teachers
-
-1. **Upload Materials**: Add course documents for RAG
-   ```bash
-   # Supported formats: PDF, DOCX, TXT
-   POST /api/v1/documents/upload
-   ```
-
-2. **Generate Quizzes**: Auto-create assessments from syllabus
-   - Upload syllabus or paste text
-   - Specify question count and types
-   - Review and edit generated questions
-   - Publish to students
-
-3. **Review Student Work**: Auto-grade submissions
-   - MCQ questions graded instantly
-   - Short answers assessed by LLM
-   - Provide additional feedback if needed
-
-4. **Analyze Performance**: View class analytics
-   - Track overall class progress
-   - Identify struggling students
-   - Export reports for records
+### 5. Track & Adapt
+- In the **📅 Schedule** tab, click ✅ (done) or ❌ (missed) on each session
+- On ❌: OR-Tools **automatically rebuilds** the entire future schedule
+- In the **📊 Analytics** tab: view completion rate, hours by subject, makeup count
 
 ---
 
-## 📡 API Documentation
+## API Reference
 
-### Authentication
+### Study Plan Endpoints
 
-```bash
-POST /api/v1/auth/register
-POST /api/v1/auth/login
-POST /api/v1/auth/refresh
-```
+| Method | Path | Description | Key Parameters |
+|--------|------|-------------|----------------|
+| `POST` | `/api/v1/study-plan/extract-chapters` | Extract sections from a document | `doc_id`, `text_content`, `model` |
+| `POST` | `/api/v1/study-plan/extract-schedule` | Extract school schedule from image | `doc_id`, `text_content`, `model` |
+| `POST` | `/api/v1/study-plan/generate` | Generate optimized study plan | `topics[]`, `availability{}`, `exams[]`, `school_schedule` |
+| `POST` | `/api/v1/study-plan/mark-session` | Mark session done/missed (triggers reschedule if missed) | `plan_id`, `session_id`, `status` |
+| `POST` | `/api/v1/study-plan/reschedule` | Manually trigger full schedule rebuild | `plan_id`, `missed_session_ids[]` |
+| `POST` | `/api/v1/study-plan/chat` | Chat with the planner assistant | `message`, `session_id`, `uploaded_resources` |
+| `GET` | `/api/v1/study-plan/plans` | List all active plans | — |
+| `GET` | `/api/v1/study-plan/plan/{id}` | Get a specific plan | `plan_id` |
 
-### Chat Endpoints
+### Document Endpoints
 
-```bash
-# Send a question to the AI tutor
-POST /api/v1/chat/query
-{
-  "query": "Explain photosynthesis",
-  "language": "en",
-  "user_id": "student_123",
-  "session_id": "session_456"
-}
+| Method | Path | Description | Key Parameters |
+|--------|------|-------------|----------------|
+| `POST` | `/api/v1/documents/upload` | Upload a file (PDF, TXT, PNG, JPG) | `file` (multipart) |
+| `GET` | `/api/v1/documents/list` | List all uploaded documents | — |
 
-# Get chat history
-GET /api/v1/chat/history/{session_id}
-```
+### Chat Endpoint
 
-### Document Management
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/chat/` | RAG-powered Q&A over uploaded documents |
 
-```bash
-# Upload documents
-POST /api/v1/documents/upload
-
-# List documents
-GET /api/v1/documents
-
-# Get document details
-GET /api/v1/documents/{document_id}
-
-# Delete document
-DELETE /api/v1/documents/{document_id}
-```
-
-### Quiz Generation
-
-```bash
-# Generate quiz
-POST /api/v1/quiz/generate
-{
-  "syllabus_text": "Chapter content...",
-  "question_count": 10,
-  "question_types": ["mcq", "short_answer"],
-  "difficulty": "medium"
-}
-
-# Get quiz
-GET /api/v1/quiz/{quiz_id}
-
-# Submit answers
-POST /api/v1/quiz/{quiz_id}/submit
-```
-
-### Study Planner
-
-```bash
-# Create study plan
-POST /api/v1/planner/create
-{
-  "user_id": "student_123",
-  "exam_dates": ["2025-06-15"],
-  "chapters": ["Chapter 1", "Chapter 2"],
-  "study_preferences": {
-    "session_duration": 60,
-    "break_duration": 15
-  }
-}
-
-# Get study plan
-GET /api/v1/planner/{user_id}
-```
-
-For complete API documentation, visit: http://localhost:8000/docs
+Interactive API docs available at: **http://localhost:8000/docs** (Swagger UI)
 
 ---
 
-## 🔧 Development
+## License
 
-### Project Structure
-
-```
-eduquill/
-├── backend/
-│   ├── app/
-│   │   ├── api/           # API routes
-│   │   ├── core/          # Configuration
-│   │   ├── models/        # Database models
-│   │   ├── services/      # Business logic
-│   │   │   ├── rag/       # RAG engine
-│   │   │   ├── llm/       # LLM integration
-│   │   │   ├── quiz/      # Quiz generation
-│   │   │   ├── grader/    # Auto-grading
-│   │   │   └── planner/   # Study planner
-│   │   └── utils/         # Helper functions
-│   ├── tests/             # Backend tests
-│   ├── requirements.txt
-│   └── main.py
-├── frontend/
-│   ├── src/
-│   │   ├── components/    # React components
-│   │   ├── pages/         # Page components
-│   │   ├── hooks/         # Custom hooks
-│   │   ├── services/      # API clients
-│   │   ├── utils/         # Helper functions
-│   │   └── App.jsx
-│   ├── public/
-│   └── package.json
-├── docs/                  # Documentation
-├── docker-compose.yml
-├── .github/
-│   └── workflows/         # CI/CD pipelines
-└── README.md
-```
-
-### Development Workflow
-
-1. **Create a feature branch**
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-
-2. **Make changes and commit**
-   ```bash
-   git add .
-   git commit -m "feat: add new feature"
-   ```
-
-3. **Push and create PR**
-   ```bash
-   git push origin feature/your-feature-name
-   ```
-
-4. **Code Review Process**
-   - Minimum 2 approvals required
-   - All tests must pass
-   - Documentation must be updated
-
-### Code Style
-
-**Python (Backend):**
-- Follow PEP 8
-- Use type hints
-- Maximum line length: 100 characters
-- Run linting: `pylint app/`
-- Format code: `black app/`
-
-**JavaScript (Frontend):**
-- Follow Airbnb style guide
-- Use ESLint and Prettier
-- Run linting: `npm run lint`
-- Format code: `npm run format`
-
----
-
-## 🧪 Testing
-
-### Backend Tests
-
-```bash
-# Run all tests
-pytest
-
-# Run with coverage
-pytest --cov=app --cov-report=html
-
-# Run specific test file
-pytest tests/test_rag.py
-
-# Run with verbose output
-pytest -v
-```
-
-### Frontend Tests
-
-```bash
-# Run unit tests
-npm run test
-
-# Run with coverage
-npm run test:coverage
-
-# Run E2E tests
-npm run test:e2e
-```
-
-### Test Coverage Requirements
-
-| Component | Target | Critical |
-|-----------|--------|----------|
-| RAG Pipeline | 85% | 90% |
-| LLM Integration | 70% | 80% |
-| API Endpoints | 90% | 95% |
-| Frontend Components | 75% | 80% |
-| Quiz Generator | 80% | 85% |
-| Auto-Grader | 85% | 90% |
-
----
-
-## 🚢 Deployment
-
-### Docker Deployment
-
-```bash
-# Build images
-docker-compose build
-
-# Deploy to production
-docker-compose -f docker-compose.prod.yml up -d
-
-# View logs
-docker-compose logs -f
-
-# Scale services
-docker-compose up -d --scale backend=3
-```
-
-### Manual Deployment
-
-**Backend:**
-```bash
-# Install production dependencies
-pip install -r requirements-prod.txt
-
-# Run with Gunicorn
-gunicorn -w 4 -k uvicorn.workers.UvicornWorker main:app
-```
-
-**Frontend:**
-```bash
-# Build for production
-npm run build
-
-# Serve with Nginx or Apache
-```
-
-### Environment Variables (Production)
-
-```env
-# Security
-DEBUG=false
-SECRET_KEY=strong-random-secret-key
-ALLOWED_HOSTS=yourdomain.com
-
-# Database
-DATABASE_URL=postgresql://user:pass@prod-db:5432/eduquill
-
-# LLM
-GROQ_API_KEY=production-api-key
-USE_GROQ_FALLBACK=true
-
-# Redis
-REDIS_URL=redis://prod-redis:6379/0
-
-# Monitoring
-SENTRY_DSN=your-sentry-dsn
-```
-
-### Performance Targets
-
-| Metric | Target |
-|--------|--------|
-| Chat Response Time | < 3 seconds |
-| Document Processing | < 10 seconds (per 10 pages) |
-| Quiz Generation | < 5 seconds (10 questions) |
-| Auto-Grading | < 2 seconds (per quiz) |
-| Page Load (FCP) | < 2 seconds |
-| API Response (p95) | < 500ms |
-| Concurrent Users | 100+ |
-
----
-
-## 🤝 Contributing
-
-We welcome contributions from the community! Here's how you can help:
-
-### Ways to Contribute
-
-- 🐛 **Report Bugs**: Open an issue with detailed reproduction steps
-- 💡 **Suggest Features**: Share your ideas for improvements
-- 📝 **Improve Documentation**: Help make our docs clearer
-- 🔧 **Submit Pull Requests**: Fix bugs or add new features
-- 🌍 **Add Translations**: Help make EduQuill multilingual
-
-### Contribution Guidelines
-
-1. **Fork the repository**
-2. **Create a feature branch**
-3. **Make your changes** with clear, descriptive commits
-4. **Add tests** for new functionality
-5. **Update documentation** as needed
-6. **Submit a pull request** with a clear description
-
-### Development Principles
-
-- ✅ **Open Source First**: Prioritize open-source technologies
-- 🧪 **Test Thoroughly**: Maintain high code quality
-- 📚 **Document Well**: Keep documentation up-to-date
-- ♿ **Design Inclusively**: Ensure accessibility for all
-- 🔒 **Security Matters**: Follow security best practices
-- 🌱 **Learn Together**: Support team learning and growth
-
----
-
-## 👥 Team
-
-**EduQuill Development Team**
-
-- **Team A** - AI Integration & RAG Engine
-- **Team B** - Quiz Generation & NLP
-- **Team C** - Auto-Grading & Feedback
-- **Team D** - Frontend & UX/Accessibility
-- **Team E** - Backend Infrastructure & DevOps
-
-**Sprint Lead**: Rotates weekly
-
-**Project Timeline**: 10-Week Development Roadmap (November 2025 - January 2026)
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-### Open Source Technologies
-- [Haystack](https://haystack.deepset.ai/) - RAG framework
-- [LangChain](https://python.langchain.com/) - LLM application framework
-- [Ollama](https://ollama.ai/) - Local LLM inference
-- [FastAPI](https://fastapi.tiangolo.com/) - Modern web framework
-- [React](https://react.dev/) - UI library
-- [ChromaDB](https://www.trychroma.com/) - Vector database
-
-### Research & Models
-- Meta AI - Llama 3, M2M100, NLLB
-- Mistral AI - Mistral models
-- Google - Gemma models
-- OpenAI - Whisper speech recognition
-
-### Educational Institutions
-- University partners for testing and feedback
-- Open educational resources providers
-
----
-
-## 🗺️ Roadmap
-
-### Upcoming Features
-- 🔮 Advanced analytics with ML insights
-- 🌐 Additional language support (Spanish, German, Chinese)
-- 📱 Mobile application (iOS & Android)
-- 🎮 Gamification and badges
-- 🤝 Collaborative study groups
-- 📊 Advanced visualization tools
-
----
-
-## 📊 Project Status
-
-![Build Status](https://img.shields.io/github/workflow/status/your-org/eduquill/CI)
-![Coverage](https://img.shields.io/codecov/c/github/your-org/eduquill)
-![Version](https://img.shields.io/github/v/release/your-org/eduquill)
-![Contributors](https://img.shields.io/github/contributors/your-org/eduquill)
-![Last Commit](https://img.shields.io/github/last-commit/your-org/eduquill)
-
----
-
-<div align="center">
-
-### ⭐ Star us on GitHub — it motivates us a lot!
-
-**Made with ❤️ by the EduQuill Team**
-
-*Empowering Education Through AI*
-
-[Website](https://eduquill.edu) • [Documentation](https://docs.eduquill.edu) • [Demo](https://demo.eduquill.edu)
-
-</div>
+This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.

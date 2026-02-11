@@ -3,6 +3,11 @@ Study Plan Agent.
 
 This module implements an AI agent for generating personalized
 study plans and schedules with adaptive capabilities.
+
+Features:
+- Reads uploaded documents (PDF/TXT) to extract chapters & content
+- Assigns specific chapter content to each study session
+- Adaptive rescheduling: if a session is missed, redistributes content
 """
 
 from typing import Dict, List, Optional, Any
@@ -29,7 +34,7 @@ except ImportError:
 
 from backend.schemas.study_plan import (
     StudyPlan, StudySession, StudyGoal, Topic, Curriculum,
-    WeeklyAvailability, PriorityLevel, DifficultyLevel,
+    WeeklyAvailability, PriorityLevel, DifficultyLevel, SessionStatus,
     DisciplineMetrics, StudentInfoResponse, StudyPlanResponse
 )
 
@@ -146,7 +151,7 @@ Return ONLY the JSON object.
 
 
 INFO_GATHERING_PROMPT = """
-You are a friendly study planning assistant.
+You are a friendly study planning assistant. Your ONLY job is to collect 3 pieces of information.
 
 === INFORMATION ALREADY COLLECTED ===
 {collected_info}
@@ -154,27 +159,144 @@ You are a friendly study planning assistant.
 
 Student's message: {message}
 
-=== RULES ===
-1. NEVER ask for info that's already collected
-2. If curriculum_topics has items → don't ask about topics
-3. If target_date is set → don't ask about exam date
-4. If availability is set → don't ask about study times
+=== STRICTLY REQUIRED INFO (only these 3) ===
+1. curriculum_topics — What subjects/chapters to study. CHECK: if curriculum_topics already has items, this is DONE.
+2. target_date — Exam date or deadline. CHECK: if target_date is set, this is DONE.
+3. availability — When the student can study (days + hours). CHECK: if availability is set, this is DONE.
 
-=== WHAT TO DO ===
-1. Acknowledge what the student said
-2. Check what's STILL MISSING
-3. Ask about 1-2 missing items
-4. If ALL info collected, say: "✅ I have everything! Click 'Generate Plan' to create your schedule."
+=== CRITICAL RULES ===
+- NEVER ask for anything beyond these 3 items. Do NOT ask about:
+  × study goals / target grades
+  × study frequency / sessions per week
+  × current progress / familiarity
+  × difficulty level
+  × preferred study methods
+- If an item is already collected, do NOT ask about it again.
+- If curriculum_topics are already filled from uploaded documents, acknowledge them and move on.
+- If the student says "skip" for topics → tell them to upload a document or add topics in the sidebar.
+- Ask about at most 1 missing item at a time.
+- Be very concise (2-3 sentences max).
+- If ALL 3 are collected → say: "✅ I have everything! Click **Generate Plan** to create your schedule."
 
-Use emojis (📚, ✅, 📅, ⏰). Be BRIEF.
-NEVER output JSON - just conversational text.
+Use emojis (📚, ✅, 📅, ⏰). NEVER output JSON.
+"""
+
+
+CHAPTER_EXTRACTION_PROMPT = """
+You are an expert at analyzing educational documents.
+
+IMPORTANT RULE: Each uploaded document represents ONE chapter (or one course unit). 
+Your job is to extract the PARTS/SECTIONS inside that chapter — NOT treat them as separate chapters.
+
+The chapter name should be inferred from the document title or main heading.
+Each extracted item is a SECTION (partie) of that chapter.
+
+For each section, provide:
+- name: The section title as it appears (e.g. "Introduction", "Allocation statique", "Fonction malloc")
+- parent_chapter: The name of the chapter (the document's main title/topic)
+- subject: The subject area (e.g., Informatique, Mathématiques, Physique)
+- estimated_minutes: Realistic study time IN MINUTES. Be VERY conservative and precise.
+  The time should reflect HOW LONG a student needs to READ and UNDERSTAND the section content ONLY.
+  DO NOT overestimate. Most sections in a course document are SHORT.
+  Guidelines:
+  * Introduction / overview / table of contents: 3-5 minutes
+  * Simple definition (1-2 paragraphs): 5-10 minutes
+  * Short section with a few definitions: 10-15 minutes
+  * Section with theory + simple examples (1 page): 15-25 minutes
+  * Section with theory + complex examples + exercises (2+ pages): 25-45 minutes
+  * Very dense section requiring deep practice: 45-60 minutes
+  NEVER assign more than 60 minutes to a single section unless it is exceptionally long.
+- difficulty: Difficulty level 1-5:
+  * 1 = Très facile (intro, rappels, définitions basiques)
+  * 2 = Facile (concepts simples, peu de prérequis)
+  * 3 = Moyen (théorie + application, quelques prérequis)
+  * 4 = Difficile (concepts abstraits, beaucoup de prérequis)
+  * 5 = Très difficile (avancé, nécessite maîtrise des bases)
+- key_concepts: List of 2-4 key concepts covered in this section
+- summary: A one-line summary
+
+DOCUMENT CONTENT:
+{document_text}
+
+Return ONLY a JSON array, no other text:
+[
+    {{
+        "name": "Introduction",
+        "parent_chapter": "Gestion de la mémoire dynamique",
+        "subject": "Informatique",
+        "estimated_minutes": 10,
+        "difficulty": 1,
+        "key_concepts": ["définition mémoire", "types d'allocation"],
+        "summary": "Présentation générale de la gestion mémoire"
+    }},
+    {{
+        "name": "Fonction malloc",
+        "parent_chapter": "Gestion de la mémoire dynamique",
+        "subject": "Informatique",
+        "estimated_minutes": 45,
+        "difficulty": 3,
+        "key_concepts": ["malloc", "allocation dynamique", "pointeurs"],
+        "summary": "Utilisation de malloc pour allouer de la mémoire dynamiquement"
+    }}
+]
+"""
+
+
+SCHEDULE_EXTRACTION_PROMPT = """
+You are an expert at analyzing school schedules and timetables.
+The document below was extracted via OCR from a school schedule image/PDF — it may be a TABLE.
+
+Your task: Parse the timetable and extract ALL class slots for each day of the week.
+
+IMPORTANT:
+- The text may come from a table with days as columns and time slots as rows (or vice versa).
+- Days may be in French (Lundi, Mardi, Mercredi, Jeudi, Vendredi, Samedi, Dimanche) or English.
+- Times may appear as "8h00", "8:00", "08h00-09h30", "8h-10h", etc.
+- Each cell in the table represents a class/course at a specific day and time.
+- Extract EVERY class slot you can find.
+
+Analyze and extract:
+- school_start: The earliest class start time across all days (e.g. "08:00")
+- school_end: The latest class end time across all days (e.g. "17:00")
+- available_times: When the student is free to study: ["morning", "evening", "weekend"] 
+  (morning = before school, evening = after school, weekend = Saturday/Sunday if no classes)
+- blocked_slots: ALL specific time slots where the student has classes
+
+DOCUMENT CONTENT (OCR extracted — may be from a table):
+{document_text}
+
+Return ONLY a JSON object, no other text:
+{{
+    "school_start": "HH:MM",
+    "school_end": "HH:MM",
+    "available_times": ["morning", "evening", "weekend"],
+    "blocked_slots": [
+        {{
+            "day": "monday",
+            "start_hour": 8,
+            "start_minute": 0,
+            "end_hour": 9,
+            "end_minute": 30,
+            "subject": "Math"
+        }},
+        {{
+            "day": "monday",
+            "start_hour": 9,
+            "start_minute": 30,
+            "end_hour": 11,
+            "end_minute": 0,
+            "subject": "Physics"
+        }}
+    ]
+}}
 """
 
 
 class StudyPlanAgent(BaseAgent):
-    """Agent for generating personalized study plans."""
+    """Agent for generating personalized study plans with document reading and adaptive rescheduling."""
     
     _conversation_states: Dict[str, Dict] = {}
+    _active_plans: Dict[str, Dict] = {}  # plan_id -> plan data for rescheduling
     
     def __init__(self):
         """Initialize study plan agent."""
@@ -188,8 +310,253 @@ class StudyPlanAgent(BaseAgent):
             return await self._handle_chat(input_data)
         elif action == "generate_plan":
             return await self._generate_plan(input_data)
+        elif action == "extract_chapters":
+            return await self._extract_chapters_from_document(input_data)
+        elif action == "extract_schedule":
+            return await self._extract_schedule_from_document(input_data)
+        elif action == "mark_session":
+            return await self._mark_session_status(input_data)
+        elif action == "reschedule":
+            return await self._reschedule_plan(input_data)
         else:
             return {"error": f"Unknown action: {action}"}
+    
+    # ──────────────────────────────────────────────
+    # DOCUMENT READING & CHAPTER EXTRACTION
+    # ──────────────────────────────────────────────
+    
+    async def _extract_chapters_from_document(self, input_data: Dict) -> Dict:
+        """
+        Read an uploaded document and extract chapters/topics using LLM.
+        
+        Supports:
+        - Reading from file path (PDF/TXT)
+        - Reading from vector store by doc_id
+        - Direct text input
+        """
+        doc_id = input_data.get("doc_id")
+        file_path = input_data.get("file_path")
+        text_content = input_data.get("text_content")
+        model = input_data.get("model", DEFAULT_MODEL)
+        provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
+        api_key = input_data.get("api_key", get_groq_api_key())
+        
+        document_text = ""
+        ocr_used = False
+        
+        # Option 1: Read from file path
+        if file_path and os.path.exists(file_path):
+            from backend.services.document_processor import DocumentProcessor
+            processor = DocumentProcessor()
+            result = processor.process_document(file_path)
+            document_text = result.get("text", "")
+            ocr_used = result.get('metadata', {}).get('ocr_used', False)
+        
+        # Option 2: Retrieve from vector store by doc_id
+        elif doc_id:
+            try:
+                from backend.services.vector_store import VectorStore
+                store = VectorStore()
+                results = store.similarity_search(
+                    query="chapter topic content summary",
+                    k=50,
+                    filter={"doc_id": doc_id}
+                )
+                docs = results.get("documents", [[]])[0]
+                document_text = "\n\n".join(docs)
+            except Exception:
+                document_text = ""
+        
+        # Option 3: Direct text
+        elif text_content:
+            document_text = text_content
+        
+        if not document_text:
+            return {
+                "success": False,
+                "message": "No document content found",
+                "chapters": [],
+                "extracted_text": ""
+            }
+        
+        # Keep original text for verification
+        original_text = document_text
+        
+        # Truncate to fit LLM context window
+        if len(document_text) > 6000:
+            document_text = document_text[:6000] + "\n\n[... document truncated ...]"
+        
+        # Use LLM to extract structured chapters
+        llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
+        from langchain_core.messages import HumanMessage, SystemMessage
+        loop = asyncio.get_event_loop()
+        
+        extraction_prompt = CHAPTER_EXTRACTION_PROMPT.format(document_text=document_text)
+        messages = [
+            SystemMessage(content="You are a JSON extraction assistant. Return ONLY valid JSON arrays."),
+            HumanMessage(content=extraction_prompt)
+        ]
+        
+        response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
+        response_text = response.content if hasattr(response, 'content') else str(response)
+        
+        # Parse the JSON response
+        chapters = []
+        try:
+            json_start = response_text.find('[')
+            json_end = response_text.rfind(']') + 1
+            if json_start >= 0 and json_end > json_start:
+                chapters = json.loads(response_text[json_start:json_end])
+        except json.JSONDecodeError:
+            from backend.api.routes.documents import extract_topics_from_text
+            chapters = extract_topics_from_text(document_text)
+        
+        # Ensure each section has all required fields
+        for ch in chapters:
+            ch.setdefault("type", "section")
+            ch.setdefault("parent_chapter", "Unknown")
+            ch.setdefault("subject", "General")
+            ch.setdefault("estimated_minutes", 30)
+            ch.setdefault("difficulty", 3)
+            ch.setdefault("key_concepts", [])
+            ch.setdefault("summary", "")
+            # Convert minutes to hours for compatibility
+            ch["hours"] = round(ch["estimated_minutes"] / 60, 2)
+        
+        return {
+            "success": True,
+            "message": f"Extracted {len(chapters)} sections from document",
+            "chapters": chapters,
+            "document_text_length": len(original_text),
+            "extracted_text": original_text[:3000] if original_text else "",
+            "ocr_used": ocr_used
+        }
+    
+    async def _extract_schedule_from_document(self, input_data: Dict) -> Dict:
+        """
+        Extract school schedule information from an uploaded document using LLM.
+        
+        Supports:
+        - Reading from file path (PDF/TXT)
+        - Reading from vector store by doc_id
+        - Direct text input
+        """
+        doc_id = input_data.get("doc_id")
+        file_path = input_data.get("file_path")
+        text_content = input_data.get("text_content")
+        model = input_data.get("model", DEFAULT_MODEL)
+        provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
+        api_key = input_data.get("api_key", get_groq_api_key())
+        
+        document_text = ""
+        ocr_used = False
+        
+        # Option 1: Read from file path (PDF, TXT, or IMAGE)
+        if file_path and os.path.exists(file_path):
+            from backend.services.document_processor import DocumentProcessor
+            processor = DocumentProcessor()
+            result = processor.process_document(file_path)
+            document_text = result.get("text", "")
+            ocr_used = result.get('metadata', {}).get('ocr_used', False)
+        
+        # Option 2: Direct text (preferred — full OCR text from upload)
+        elif text_content:
+            document_text = text_content
+        
+        # Option 3: Retrieve from vector store by doc_id (fallback)
+        elif doc_id:
+            try:
+                from backend.services.vector_store import VectorStore
+                store = VectorStore()
+                results = store.similarity_search(
+                    query="schedule timetable hours classes available time lundi mardi mercredi jeudi vendredi",
+                    k=50,
+                    filter={"doc_id": doc_id}
+                )
+                docs = results.get("documents", [[]])[0]
+                document_text = "\n\n".join(docs)
+            except Exception:
+                document_text = ""
+        
+        if not document_text:
+            return {
+                "success": False,
+                "message": "No document content found to extract schedule from",
+                "schedule": {},
+                "extracted_text": ""
+            }
+        
+        # Keep original text for verification
+        original_text = document_text
+        
+        # Truncate to fit LLM context window (schedules need more context)
+        if len(document_text) > 8000:
+            document_text = document_text[:8000] + "\n\n[... document truncated ...]"
+        
+        # Use LLM to extract structured schedule
+        llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
+        from langchain_core.messages import HumanMessage, SystemMessage
+        loop = asyncio.get_event_loop()
+        
+        extraction_prompt = SCHEDULE_EXTRACTION_PROMPT.format(document_text=document_text)
+        messages = [
+            SystemMessage(content="You are a JSON extraction assistant. Return ONLY valid JSON objects."),
+            HumanMessage(content=extraction_prompt)
+        ]
+        
+        response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
+        response_text = response.content if hasattr(response, 'content') else str(response)
+        
+        # Parse the JSON response
+        schedule = {}
+        try:
+            json_start = response_text.find('{')
+            json_end = response_text.rfind('}') + 1
+            if json_start >= 0 and json_end > json_start:
+                schedule = json.loads(response_text[json_start:json_end])
+        except json.JSONDecodeError:
+            # Fallback: try to extract basic info manually
+            schedule = {
+                "school_start": "08:00",
+                "school_end": "16:00",
+                "available_times": ["evening", "weekend"],
+                "blocked_slots": None
+            }
+        
+        # Ensure required fields exist
+        schedule.setdefault("school_start", "08:00")
+        schedule.setdefault("school_end", "16:00")
+        schedule.setdefault("available_times", ["evening", "weekend"])
+        schedule.setdefault("blocked_slots", None)
+        
+        return {
+            "success": True,
+            "message": "Extracted schedule information from document",
+            "schedule": schedule,
+            "document_text_length": len(original_text),
+            "extracted_text": original_text[:3000] if original_text else "",
+            "ocr_used": ocr_used
+        }
+    
+    def _get_relevant_content_for_chapter(self, chapter_name: str, doc_id: Optional[str] = None) -> str:
+        """Retrieve relevant content from the vector store for a specific chapter."""
+        try:
+            from backend.services.vector_store import VectorStore
+            store = VectorStore()
+            search_filter = {"doc_id": doc_id} if doc_id else None
+            results = store.similarity_search(
+                query=chapter_name,
+                k=3,
+                filter=search_filter
+            )
+            docs = results.get("documents", [[]])[0]
+            return "\n\n".join(docs) if docs else ""
+        except Exception:
+            return ""
+    
+    # ──────────────────────────────────────────────
+    # CHAT HANDLER
+    # ──────────────────────────────────────────────
     
     async def _handle_chat(self, input_data: Dict) -> Dict:
         """Handle chat interaction for gathering student info."""
@@ -214,7 +581,9 @@ class StudyPlanAgent(BaseAgent):
                 "goals": [],
                 "exams": [],
                 "school_schedule": None,
-                "collected_info": {}
+                "collected_info": {},
+                "document_chapters": [],
+                "doc_ids": [],
             }
         
         state = self._conversation_states[session_id]
@@ -224,14 +593,49 @@ class StudyPlanAgent(BaseAgent):
         if uploaded_resources:
             if uploaded_resources.get("chapters"):
                 for ch in uploaded_resources["chapters"]:
-                    name = ch.get("name") if isinstance(ch, dict) else str(ch)
-                    if name and name not in state["curriculum_topics"]:
-                        state["curriculum_topics"].append(name)
+                    if isinstance(ch, dict):
+                        name = ch.get("name", "")
+                        if name and name not in state["curriculum_topics"]:
+                            state["curriculum_topics"].append(name)
+                        if ch not in state["document_chapters"]:
+                            state["document_chapters"].append(ch)
+                    else:
+                        name = str(ch)
+                        if name and name not in state["curriculum_topics"]:
+                            state["curriculum_topics"].append(name)
             
             if uploaded_resources.get("exams"):
                 state["exams"] = uploaded_resources["exams"]
-                if not state["target_date"] and state["exams"]:
-                    state["target_date"] = state["exams"][0].get("date")
+                # Always use the latest exam date as target_date
+                if state["exams"]:
+                    exam_dates = [ex.get("date") for ex in state["exams"] if ex.get("date")]
+                    if exam_dates:
+                        state["target_date"] = max(exam_dates)
+            
+            if uploaded_resources.get("doc_ids"):
+                for did in uploaded_resources["doc_ids"]:
+                    if did not in state["doc_ids"]:
+                        state["doc_ids"].append(did)
+        
+        # AUTO-EXTRACT chapters from documents if we have doc_ids but no topics
+        if state["doc_ids"] and not state["curriculum_topics"]:
+            for did in state["doc_ids"]:
+                try:
+                    extract_result = await self._extract_chapters_from_document({
+                        "doc_id": did,
+                        "model": model,
+                        "provider_type": provider_type,
+                        "api_key": api_key,
+                    })
+                    if extract_result.get("success") and extract_result.get("chapters"):
+                        for ch in extract_result["chapters"]:
+                            name = ch.get("name", "")
+                            if name and name not in state["curriculum_topics"]:
+                                state["curriculum_topics"].append(name)
+                            if ch not in state["document_chapters"]:
+                                state["document_chapters"].append(ch)
+                except Exception:
+                    pass
         
         # Get LLM
         llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
@@ -287,8 +691,15 @@ class StudyPlanAgent(BaseAgent):
             
             if extracted.get("exams") and extracted["exams"] not in [None, []]:
                 state["exams"] = extracted["exams"]
-                if not state["target_date"] and state["exams"]:
-                    state["target_date"] = state["exams"][0].get("date")
+                # Use the LATEST exam date as target_date
+                if state["exams"]:
+                    exam_dates = []
+                    for ex in state["exams"]:
+                        ex_date = ex.get("date")
+                        if ex_date:
+                            exam_dates.append(ex_date)
+                    if exam_dates:
+                        state["target_date"] = max(exam_dates)
         
         # Fallback date parsing
         if not state["target_date"]:
@@ -318,16 +729,30 @@ class StudyPlanAgent(BaseAgent):
             missing.append("study times")
         
         if not missing:
+            topics_display = ', '.join(state['curriculum_topics'])
+            chapters_detail = ""
+            if state["document_chapters"]:
+                chapters_detail = "\n\n📖 **Chapter details from your documents:**\n"
+                for ch in state["document_chapters"][:10]:
+                    summary = ch.get("summary", "")
+                    hours = ch.get("hours", ch.get("estimated_hours", 2))
+                    diff = ch.get("difficulty", 3)
+                    chapters_detail += f"  - **{ch.get('name', '?')}** ({hours}h, difficulty {diff}/5)"
+                    if summary:
+                        chapters_detail += f" — {summary}"
+                    chapters_detail += "\n"
+            
             response_text = f"""✅ **I have all the information!**
 
-📚 **Topics:** {', '.join(state['curriculum_topics'])}
+📚 **Topics:** {topics_display}
 📅 **Target Date:** {state['target_date']}
 ⏰ **Availability:** {json.dumps(state['availability'])}
 📝 **Session Duration:** {state['session_duration']} minutes
+{chapters_detail}
+Click **'Generate Plan'** to create your personalized study schedule! 🚀
 
-Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
+Each session will have specific chapter content assigned. If you miss a session, the plan will automatically adjust to cover the missed material."""
         else:
-            # Generate conversational response
             gathering_prompt = INFO_GATHERING_PROMPT.format(
                 collected_info=json.dumps(state["collected_info"], indent=2, default=str),
                 message=message
@@ -350,10 +775,17 @@ Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
             "collected_info": state["collected_info"]
         }
     
+    # ──────────────────────────────────────────────
+    # PLAN GENERATION WITH CHAPTER ASSIGNMENT
+    # ──────────────────────────────────────────────
+    
     async def _generate_plan(self, input_data: Dict) -> Dict:
-        """Generate a study plan using OR-Tools optimization."""
+        """Generate a study plan with chapters assigned to each session."""
         session_id = input_data.get("session_id")
         user_id = input_data.get("user_id", "default")
+        model = input_data.get("model", DEFAULT_MODEL)
+        provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
+        api_key = input_data.get("api_key", get_groq_api_key())
         
         # Get state or use input data
         if session_id and session_id in self._conversation_states:
@@ -365,21 +797,50 @@ Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
                 "target_date": input_data.get("target_date"),
                 "session_duration": input_data.get("session_duration", 60),
                 "exams": input_data.get("exams", []),
-                "school_schedule": input_data.get("school_schedule")
+                "school_schedule": input_data.get("school_schedule"),
+                "document_chapters": [],
+                "doc_ids": [],
             }
         
-        # Build topics list
+        # Build topics list with chapter details
         topics = []
-        for t in state.get("curriculum_topics", []) or input_data.get("topics", []):
-            if isinstance(t, dict):
-                topics.append(t)
-            else:
-                topics.append({
-                    "name": str(t),
-                    "subject": "General",
-                    "hours": 2,
-                    "difficulty": 3
-                })
+        chapter_details = {}
+        
+        # First try document_chapters (rich info from LLM extraction)
+        doc_chapters = state.get("document_chapters", [])
+        if doc_chapters:
+            for ch in doc_chapters:
+                name = ch.get("name", "")
+                if name:
+                    topic = {
+                        "name": name,
+                        "subject": ch.get("subject", "General"),
+                        "hours": ch.get("hours", ch.get("estimated_hours", 2.0)),
+                        "difficulty": ch.get("difficulty", 3)
+                    }
+                    topics.append(topic)
+                    chapter_details[name] = {
+                        "key_concepts": ch.get("key_concepts", []),
+                        "summary": ch.get("summary", ""),
+                    }
+        
+        # Fallback to curriculum_topics or input topics
+        if not topics:
+            for t in state.get("curriculum_topics", []) or input_data.get("topics", []):
+                if isinstance(t, dict):
+                    topics.append(t)
+                    name = t.get("name", "")
+                    chapter_details[name] = {
+                        "key_concepts": t.get("key_concepts", []),
+                        "summary": t.get("summary", ""),
+                    }
+                else:
+                    topics.append({
+                        "name": str(t),
+                        "subject": "General",
+                        "hours": 2,
+                        "difficulty": 3
+                    })
         
         if not topics:
             return {
@@ -414,21 +875,14 @@ Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
         # Handle "daily" availability
         if "daily" in availability:
             daily_slots = availability["daily"]
-            availability = {
-                "monday": daily_slots,
-                "tuesday": daily_slots,
-                "wednesday": daily_slots,
-                "thursday": daily_slots,
-                "friday": daily_slots,
-                "saturday": daily_slots,
-                "sunday": daily_slots
-            }
+            availability = {d: daily_slots for d in
+                          ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}
         
         exams = state.get("exams", []) or input_data.get("exams", [])
         school_schedule = state.get("school_schedule") or input_data.get("school_schedule")
         session_duration = state.get("session_duration", 60)
         
-        # Use OR-Tools if available
+        # Use OR-Tools
         if HAS_ORTOOLS:
             try:
                 scheduled_sessions = create_schedule_from_input(
@@ -441,8 +895,46 @@ Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
                     school_schedule=school_schedule
                 )
                 
+                # Retrieve document content for each chapter to enrich sessions
+                doc_ids = state.get("doc_ids", [])
+                primary_doc_id = doc_ids[0] if doc_ids else None
+                
                 sessions = []
                 for s in scheduled_sessions:
+                    topic_name = s["topic"]
+                    ch_info = chapter_details.get(topic_name, {})
+                    
+                    # Build objectives from chapter details
+                    objectives = []
+                    key_concepts = ch_info.get("key_concepts", [])
+                    summary = ch_info.get("summary", "")
+                    
+                    if key_concepts:
+                        objectives.append(f"Key concepts: {', '.join(key_concepts)}")
+                    if summary:
+                        objectives.append(f"Focus: {summary}")
+                    if s.get("notes"):
+                        objectives.append(s["notes"])
+                    if not objectives:
+                        objectives.append(f"Study {topic_name}")
+                    
+                    # Try to get relevant content from vector store
+                    relevant_content = ""
+                    if primary_doc_id and s.get("type", "study") == "study":
+                        relevant_content = self._get_relevant_content_for_chapter(
+                            topic_name, doc_id=primary_doc_id
+                        )
+                    
+                    # Build notes with chapter content
+                    notes = ""
+                    if relevant_content:
+                        content_preview = relevant_content[:500]
+                        if len(relevant_content) > 500:
+                            content_preview += "..."
+                        notes = f"📖 **Chapter Content:**\n{content_preview}"
+                    elif summary:
+                        notes = f"📖 {summary}"
+                    
                     sessions.append(StudySession(
                         session_id=s["id"],
                         title=f"{s['subject']}: {s['topic']}",
@@ -452,28 +944,47 @@ Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
                         end_time=s["end_time"],
                         duration_minutes=self._calc_duration(s["start_time"], s["end_time"]),
                         priority=PriorityLevel.MEDIUM,
-                        objectives=[s.get("notes", "")],
+                        status=SessionStatus.SCHEDULED,
+                        objectives=objectives,
+                        notes=notes,
                         color=s.get("color", "#4A90D9"),
                         session_type=s.get("type", "study")
                     ))
                 
+                plan_id = str(uuid.uuid4())[:8]
+                study_count = len([s for s in sessions if s.session_type == "study"])
                 plan = StudyPlan(
-                    plan_id=str(uuid.uuid4())[:8],
+                    plan_id=plan_id,
                     user_id=user_id,
                     title="Personalized Study Plan",
-                    description=f"Study plan for {len(topics)} topics",
+                    description=f"Study plan for {len(topics)} topics with chapter content assigned",
                     sessions=sessions,
                     start_date=date.today(),
-                    end_date=target_date
+                    end_date=target_date,
+                    discipline_metrics=DisciplineMetrics(total_sessions=study_count)
                 )
+                
+                # Store plan for future rescheduling
+                plan_dict = plan.model_dump()
+                plan_dict["_topics"] = topics
+                plan_dict["_availability"] = availability
+                plan_dict["_chapter_details"] = chapter_details
+                plan_dict["_exams"] = exams
+                plan_dict["_school_schedule"] = school_schedule
+                plan_dict["_session_duration"] = session_duration
+                plan_dict["_doc_ids"] = doc_ids
+                self._active_plans[plan_id] = plan_dict
                 
                 return {
                     "success": True,
                     "plan": plan.model_dump(),
-                    "message": f"Generated {len(sessions)} study sessions",
-                    "sessions_count": len(sessions)
+                    "message": f"Generated {len(sessions)} study sessions with chapter content assigned",
+                    "sessions_count": len(sessions),
+                    "plan_id": plan_id
                 }
             except Exception as e:
+                import traceback
+                traceback.print_exc()
                 return {
                     "success": False,
                     "message": f"Error generating plan: {str(e)}",
@@ -485,6 +996,333 @@ Click **'Generate Plan'** to create your personalized study schedule! 🚀"""
                 "message": "OR-Tools scheduler not available",
                 "plan": None
             }
+    
+    # ──────────────────────────────────────────────
+    # SESSION STATUS & ADAPTIVE RESCHEDULING
+    # ──────────────────────────────────────────────
+    
+    async def _mark_session_status(self, input_data: Dict) -> Dict:
+        """
+        Mark a session as completed or missed.
+        If missed, triggers automatic rescheduling to compensate.
+        """
+        plan_id = input_data.get("plan_id")
+        session_id = input_data.get("session_id")
+        status = input_data.get("status", "completed")  # "completed" or "missed"
+        
+        if not plan_id or plan_id not in self._active_plans:
+            return {"success": False, "message": "Plan not found"}
+        
+        plan_data = self._active_plans[plan_id]
+        sessions = plan_data.get("sessions", [])
+        
+        # Find and update the session
+        target_session = None
+        for s in sessions:
+            if s["session_id"] == session_id:
+                s["status"] = status
+                target_session = s
+                break
+        
+        if not target_session:
+            return {"success": False, "message": f"Session {session_id} not found"}
+        
+        # Update metrics
+        metrics = plan_data.get("discipline_metrics", {})
+        study_sessions = [s for s in sessions if s.get("session_type") == "study"]
+        completed = [s for s in study_sessions if s.get("status") == "completed"]
+        missed = [s for s in study_sessions if s.get("status") == "missed"]
+        
+        metrics["completed_sessions"] = len(completed)
+        metrics["missed_sessions"] = len(missed)
+        total = metrics.get("total_sessions", len(study_sessions))
+        metrics["completion_rate"] = round(len(completed) / total * 100, 1) if total > 0 else 0
+        
+        # Calculate streak
+        sorted_study = sorted(study_sessions, key=lambda s: s.get("scheduled_date", ""))
+        streak = 0
+        for s in reversed(sorted_study):
+            if s.get("status") == "completed":
+                streak += 1
+            elif s.get("status") in ("missed", "scheduled"):
+                break
+        metrics["current_streak"] = streak
+        plan_data["discipline_metrics"] = metrics
+        
+        result = {
+            "success": True,
+            "message": f"Session marked as {status}",
+            "session_id": session_id,
+            "status": status,
+            "metrics": metrics,
+            "rescheduled": False,
+        }
+        
+        # If missed → trigger full reschedule with OR-Tools
+        if status == "missed":
+            reschedule_result = await self._reschedule_plan({
+                "plan_id": plan_id,
+                "missed_session_ids": [session_id],
+            })
+            result["rescheduled"] = reschedule_result.get("success", False)
+            result["new_sessions"] = reschedule_result.get("new_sessions", [])
+            result["plan"] = reschedule_result.get("plan")
+            result["message"] = (
+                f"Session marked as missed. "
+                f"{reschedule_result.get('message', 'Rescheduling failed.')}"
+            )
+        
+        return result
+    
+    async def _reschedule_plan(self, input_data: Dict) -> Dict:
+        """
+        Reschedule missed sessions by redistributing their content
+        into remaining available time slots using OR-Tools.
+        
+        Strategy:
+        1. Identify missed session topics and their remaining hours
+        2. Collect ALL future non-missed study sessions (to avoid overlap)
+        3. Build a new combined schedule with OR-Tools that includes
+           both existing future sessions and makeup sessions
+        4. Replace future sessions entirely with the optimised schedule
+        """
+        plan_id = input_data.get("plan_id")
+        missed_session_ids = input_data.get("missed_session_ids", [])
+        
+        if not plan_id or plan_id not in self._active_plans:
+            return {"success": False, "message": "Plan not found"}
+        
+        plan_data = self._active_plans[plan_id]
+        sessions = plan_data.get("sessions", [])
+        today = date.today()
+        
+        # ── 1.  Collect missed topics ──────────────────────────
+        missed_topics = []
+        for s in sessions:
+            if s["session_id"] in missed_session_ids and s.get("session_type") == "study":
+                duration_mins = s.get("duration_minutes", 60)
+                missed_topics.append({
+                    "name": s.get("topic_name", s.get("title", "Unknown")),
+                    "subject": s.get("title", "").split(":")[0].strip() if ":" in s.get("title", "") else "General",
+                    "hours": duration_mins / 60,
+                    "difficulty": 3,
+                    "objectives": s.get("objectives", []),
+                    "notes": s.get("notes", ""),
+                    "color": s.get("color", "#FF6B6B"),
+                })
+        
+        if not missed_topics:
+            return {"success": False, "message": "No study sessions to reschedule"}
+        
+        # ── 2.  Collect remaining future topics (not yet done) ─
+        future_topics = []
+        past_or_done_sessions = []
+        
+        for s in sessions:
+            s_date_str = s.get("scheduled_date", s.get("date", ""))
+            try:
+                s_date = datetime.strptime(str(s_date_str), "%Y-%m-%d").date() if isinstance(s_date_str, str) else s_date_str
+            except:
+                s_date = today
+            
+            status = s.get("status", "scheduled")
+            is_future = s_date > today
+            is_study = s.get("session_type") == "study"
+            is_missed = s["session_id"] in missed_session_ids
+            
+            if is_future and is_study and status == "scheduled" and not is_missed:
+                # This session needs to be re-planned too (to avoid overlap)
+                duration_mins = s.get("duration_minutes", 60)
+                future_topics.append({
+                    "name": s.get("topic_name", s.get("title", "Unknown")),
+                    "subject": s.get("title", "").split(":")[0].strip() if ":" in s.get("title", "") else "General",
+                    "hours": duration_mins / 60,
+                    "difficulty": 3,
+                    "objectives": s.get("objectives", []),
+                    "notes": s.get("notes", ""),
+                    "color": s.get("color", "#4A90D9"),
+                })
+            elif not (is_future and is_study and status == "scheduled"):
+                # Keep completed, missed (already recorded), breaks, past sessions
+                past_or_done_sessions.append(s)
+        
+        # ── 3.  Combine future + makeup topics ────────────────
+        all_topics = []
+        
+        # Add makeup topics first (higher priority)
+        for t in missed_topics:
+            all_topics.append({
+                "name": f"🔄 {t['name']}",
+                "subject": t.get("subject", "General"),
+                "hours": t["hours"],
+                "difficulty": max(t.get("difficulty", 3), 4),  # boost difficulty → priority
+            })
+        
+        # Add existing future topics
+        for t in future_topics:
+            all_topics.append({
+                "name": t["name"],
+                "subject": t.get("subject", "General"),
+                "hours": t["hours"],
+                "difficulty": t.get("difficulty", 3),
+            })
+        
+        if not all_topics:
+            return {"success": False, "message": "Nothing to reschedule"}
+        
+        # ── 4.  Get plan parameters ───────────────────────────
+        end_date_str = plan_data.get("end_date")
+        if isinstance(end_date_str, str):
+            try:
+                end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+            except:
+                end_date = today + timedelta(days=14)
+        else:
+            end_date = today + timedelta(days=14)
+        
+        availability = plan_data.get("_availability", {})
+        session_duration = plan_data.get("_session_duration", 60)
+        exams = plan_data.get("_exams", [])
+        school_schedule = plan_data.get("_school_schedule")
+        
+        if not availability:
+            availability = {d: ["18:00-21:00"] for d in
+                          ["monday", "tuesday", "wednesday", "thursday", "friday"]}
+            availability["saturday"] = ["10:00-12:00", "14:00-18:00"]
+            availability["sunday"] = ["14:00-18:00"]
+        
+        if "daily" in availability:
+            daily_slots = availability["daily"]
+            availability = {d: daily_slots for d in
+                          ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}
+        
+        # ── 5.  Rebuild schedule with OR-Tools ─────────────────
+        if HAS_ORTOOLS:
+            try:
+                new_scheduled = create_schedule_from_input(
+                    topics=all_topics,
+                    availability=availability,
+                    start_date=today + timedelta(days=1),
+                    end_date=end_date,
+                    session_duration=session_duration,
+                    exams=exams,
+                    school_schedule=school_schedule,
+                )
+                
+                # Build new session objects
+                max_id = 0
+                for s in sessions:
+                    try:
+                        sid_num = int(s["session_id"].replace("makeup_", "").replace("session_", "").replace("break_", "").replace("review_", ""))
+                        max_id = max(max_id, sid_num)
+                    except (ValueError, IndexError):
+                        pass
+                max_id += 100
+                
+                chapter_details = plan_data.get("_chapter_details", {})
+                new_sessions = []
+                makeup_count = 0
+                
+                for i, ns in enumerate(new_scheduled):
+                    if ns.get("type", "study") != "study":
+                        continue
+                    
+                    topic_name = ns["topic"]
+                    is_makeup = topic_name.startswith("🔄 ")
+                    clean_name = topic_name.replace("🔄 ", "")
+                    
+                    # Find original topic info
+                    original = None
+                    source = missed_topics if is_makeup else future_topics
+                    for t in source:
+                        if t["name"] == clean_name:
+                            original = t
+                            break
+                    
+                    ch_info = chapter_details.get(clean_name, {})
+                    objectives = []
+                    if original and original.get("objectives"):
+                        objectives = original["objectives"]
+                    elif ch_info.get("key_concepts"):
+                        objectives.append(f"Key concepts: {', '.join(ch_info['key_concepts'])}")
+                    if not objectives:
+                        objectives = [f"Study {clean_name}"]
+                    
+                    notes = ""
+                    if is_makeup:
+                        notes = f"🔄 **Session de rattrapage** — redistribuée après session manquée.\n"
+                        if original and original.get("notes"):
+                            notes += original["notes"]
+                        makeup_count += 1
+                    elif original and original.get("notes"):
+                        notes = original["notes"]
+                    
+                    new_session = {
+                        "session_id": f"{'makeup' if is_makeup else 'session'}_{max_id + i}",
+                        "title": f"{'🔄 ' if is_makeup else ''}{ns['subject']}: {clean_name}",
+                        "topic_name": clean_name,
+                        "scheduled_date": ns["date"],
+                        "date": ns["date"],
+                        "start_time": ns["start_time"],
+                        "end_time": ns["end_time"],
+                        "duration_minutes": self._calc_duration(ns["start_time"], ns["end_time"]),
+                        "priority": "high" if is_makeup else "medium",
+                        "status": "scheduled",
+                        "objectives": objectives,
+                        "notes": notes,
+                        "is_review_session": False,
+                        "is_makeup_session": is_makeup,
+                        "color": "#FF6B6B" if is_makeup else ns.get("color", "#4A90D9"),
+                        "session_type": "study",
+                    }
+                    new_sessions.append(new_session)
+                
+                # ── 6.  Rebuild full session list ──────────────────
+                # Keep past/done sessions, replace future with new schedule
+                rebuilt_sessions = past_or_done_sessions + new_sessions
+                rebuilt_sessions.sort(key=lambda s: (
+                    str(s.get("scheduled_date", s.get("date", ""))),
+                    s.get("start_time", "")
+                ))
+                plan_data["sessions"] = rebuilt_sessions
+                
+                # Record adaptation
+                adaptations = plan_data.get("adaptations", [])
+                adaptations.append({
+                    "adaptation_id": str(uuid.uuid4())[:8],
+                    "timestamp": datetime.now().isoformat(),
+                    "adaptation_type": "reschedule_missed",
+                    "reason": f"Missed {len(missed_session_ids)} session(s) — full reschedule",
+                    "details": {
+                        "missed_sessions": missed_session_ids,
+                        "makeup_sessions_created": makeup_count,
+                        "total_future_sessions_replanned": len(new_sessions),
+                    }
+                })
+                plan_data["adaptations"] = adaptations
+                
+                # Update metrics
+                metrics = plan_data.get("discipline_metrics", {})
+                all_study = [s for s in rebuilt_sessions if s.get("session_type") == "study"]
+                metrics["total_sessions"] = len(all_study)
+                plan_data["discipline_metrics"] = metrics
+                
+                return {
+                    "success": True,
+                    "message": f"🔄 Emploi du temps réorganisé : {makeup_count} session(s) de rattrapage + {len(new_sessions) - makeup_count} session(s) futures repositionnées",
+                    "new_sessions": new_sessions,
+                    "total_sessions": len(rebuilt_sessions),
+                    "plan": {
+                        "sessions": rebuilt_sessions,
+                        "discipline_metrics": metrics,
+                    }
+                }
+            except Exception as e:
+                import traceback
+                traceback.print_exc()
+                return {"success": False, "message": f"Rescheduling error: {str(e)}"}
+        else:
+            return {"success": False, "message": "OR-Tools not available for rescheduling"}
     
     def _calc_duration(self, start: str, end: str) -> int:
         """Calculate duration in minutes."""
