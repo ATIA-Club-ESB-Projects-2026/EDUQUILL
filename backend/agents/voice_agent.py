@@ -112,20 +112,34 @@ class VoiceAgent(BaseAgent):
         t_tts = time.time()
 
         def _prepare_tts_text(text: str) -> str:
-            """Trim text for faster TTS while preserving sentence boundaries."""
-            max_chars = int(os.getenv("TTS_MAX_CHARS", "350"))
-            max_sentences = int(os.getenv("TTS_MAX_SENTENCES", "2"))
+            """Prepare text for TTS, with optional limits via env vars."""
+            def _get_positive_int_env(name: str) -> Optional[int]:
+                raw = os.getenv(name)
+                if raw is None or raw == "":
+                    return None
+                try:
+                    value = int(raw)
+                except ValueError:
+                    return None
+                return value if value > 0 else None
+
+            max_chars = _get_positive_int_env("TTS_MAX_CHARS")
+            max_sentences = _get_positive_int_env("TTS_MAX_SENTENCES")
             cleaned = " ".join(text.split())
             if not cleaned:
                 return cleaned
-            # Split on sentence endings.
-            parts = [p for p in re.split(r"(?<=[.!?])\s+", cleaned) if p]
-            if parts:
-                trimmed = " ".join(parts[:max_sentences])
+
+            # Optional sentence trimming (disabled unless TTS_MAX_SENTENCES > 0).
+            if max_sentences:
+                parts = [p for p in re.split(r"(?<=[.!?])\s+", cleaned) if p]
+                trimmed = " ".join(parts[:max_sentences]) if parts else cleaned
             else:
                 trimmed = cleaned
-            if len(trimmed) > max_chars:
+
+            # Optional character cap (disabled unless TTS_MAX_CHARS > 0).
+            if max_chars and len(trimmed) > max_chars:
                 trimmed = trimmed[:max_chars].rsplit(" ", 1)[0].rstrip()
+
             return trimmed
 
         tts_text = _prepare_tts_text(assistant_text)
