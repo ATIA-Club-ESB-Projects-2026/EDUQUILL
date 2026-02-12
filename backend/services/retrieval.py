@@ -27,6 +27,8 @@ async def rag_answer(
         context=context,
         session_id=session_id,
         model=model,
+        provider_type=provider_type,
+        api_key=api_key,
     )
 
     total_ms = retrieval_timings.get("total_ms", 0.0) + llm_timings.get(

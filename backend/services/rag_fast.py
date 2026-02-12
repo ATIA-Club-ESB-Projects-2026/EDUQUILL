@@ -49,6 +49,10 @@ CHUNK_OVERLAP = int(os.getenv("RAG_CHUNK_OVERLAP", "120"))
 
 EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", "32"))
 
+# Embedding provider: "ollama" (requires running Ollama) or "huggingface" (local CPU, no server needed)
+EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "huggingface").lower()
+HF_EMBED_MODEL = os.getenv("HF_EMBED_MODEL", "all-MiniLM-L6-v2")
+
 ENABLE_RERANK = os.getenv("RAG_ENABLE_RERANK", "false").lower() == "true"
 RERANK_TOP_N = int(os.getenv("RAG_RERANK_TOP_N", "6"))
 RERANK_KEEP = int(os.getenv("RAG_RERANK_KEEP", "3"))
@@ -60,6 +64,20 @@ _client: Optional[chromadb.PersistentClient] = None
 _collection = None
 _lock = threading.Lock()
 _embed_dim_cache: Optional[int] = None
+_hf_embedding_model = None
+_hf_lock = threading.Lock()
+
+
+def _get_hf_embedder():
+    """Lazy-load HuggingFace sentence-transformers embedder (runs on CPU)."""
+    global _hf_embedding_model
+    if _hf_embedding_model is None:
+        with _hf_lock:
+            if _hf_embedding_model is None:
+                from backend.services.embeddings import EmbeddingService
+                _hf_embedding_model = EmbeddingService(model_name=HF_EMBED_MODEL)
+                logger.info("HuggingFace embedding model loaded: %s", HF_EMBED_MODEL)
+    return _hf_embedding_model
 
 
 def init_rag() -> None:
@@ -139,16 +157,42 @@ def _ensure_collection_embedding_dim(collection) -> None:
 
 
 # -----------------------
-# Embeddings (Ollama)
+# Embeddings (Ollama / HuggingFace)
 # -----------------------
 def embed_texts(texts: List[str]) -> List[List[float]]:
     """
-    Embed a batch of texts using Ollama embeddings.
-    Tries /api/embed (batch) first, falls back to per-text /api/embeddings.
+    Embed a batch of texts.
+
+    Uses EMBED_PROVIDER setting:
+      - "huggingface" (default): local sentence-transformers on CPU (no server needed)
+      - "ollama": Ollama embedding API (requires running Ollama server)
+
+    If Ollama is selected but unreachable, automatically falls back to HuggingFace.
     """
     if not texts:
         return []
 
+    if EMBED_PROVIDER == "huggingface":
+        return _embed_texts_hf(texts)
+
+    # Ollama provider with automatic fallback to HuggingFace
+    try:
+        return _embed_texts_ollama(texts)
+    except Exception as e:
+        logger.warning(
+            "Ollama embedding failed (%s), falling back to HuggingFace.", e
+        )
+        return _embed_texts_hf(texts)
+
+
+def _embed_texts_hf(texts: List[str]) -> List[List[float]]:
+    """Embed using local HuggingFace sentence-transformers (no server needed)."""
+    embedder = _get_hf_embedder()
+    return embedder.embed_batch(texts)
+
+
+def _embed_texts_ollama(texts: List[str]) -> List[List[float]]:
+    """Embed using Ollama embedding API."""
     session = requests.Session()
     def _parse_embedding_response(data: Dict) -> Optional[List[List[float]]]:
         if isinstance(data, dict) and "embeddings" in data:
@@ -406,9 +450,9 @@ def query_rag(
 
 
 # -----------------------
-# Streaming LLM
+# Streaming LLM (Ollama / Groq)
 # -----------------------
-def stream_chat(messages: List[Dict], model: Optional[str] = None) -> Tuple[Iterable[str], Dict[str, float]]:
+def stream_chat_ollama(messages: List[Dict], model: Optional[str] = None) -> Tuple[Iterable[str], Dict[str, float]]:
     """
     Stream tokens from Ollama chat API.
     Returns (token_iter, timings) where timings are filled as streaming progresses.
@@ -443,14 +487,55 @@ def stream_chat(messages: List[Dict], model: Optional[str] = None) -> Tuple[Iter
     return _iter(), timings
 
 
+def generate_groq(
+    messages: List[Dict],
+    model: str,
+    api_key: Optional[str] = None,
+) -> Tuple[str, Dict[str, float]]:
+    """
+    Generate answer using Groq cloud API via LLM manager.
+    Returns (answer, timings).
+    """
+    from backend.core.llm_manager import get_llm
+    from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+
+    timings: Dict[str, float] = {"llm_time_to_first_token_ms": 0.0, "llm_total_ms": 0.0}
+    start = time.perf_counter()
+
+    llm = get_llm(model=model, provider_type="groq", api_key=api_key)
+
+    # Convert dict messages to LangChain message objects
+    lc_messages = []
+    for m in messages:
+        role = m["role"]
+        content = m["content"]
+        if role == "system":
+            lc_messages.append(SystemMessage(content=content))
+        elif role == "assistant":
+            lc_messages.append(AIMessage(content=content))
+        else:
+            lc_messages.append(HumanMessage(content=content))
+
+    response = llm.invoke(lc_messages)
+    answer = response.content if hasattr(response, "content") else str(response)
+
+    timings["llm_total_ms"] = (time.perf_counter() - start) * 1000
+    timings["llm_time_to_first_token_ms"] = timings["llm_total_ms"]  # non-streaming
+    return answer, timings
+
+
 def stream_answer(
     question: str,
     context: str,
     session_id: Optional[str] = None,
     model: Optional[str] = None,
+    provider_type: str = "ollama",
+    api_key: Optional[str] = None,
 ) -> Tuple[str, Dict[str, float]]:
     """
-    Stream an answer from Ollama chat. Returns (answer, timings).
+    Generate an answer using the selected LLM provider.
+    Supports both Ollama (local) and Groq (cloud).
+    Returns (answer, timings).
     """
     timings: Dict[str, float] = {}
     t0 = time.perf_counter()
@@ -467,7 +552,17 @@ def stream_answer(
     messages.append({"role": "user", "content": user_prompt})
     timings["prompt_build_ms"] = (time.perf_counter() - t0) * 1000
 
-    token_iter, stream_timings = stream_chat(messages, model=model or CHAT_MODEL)
+    use_model = model or CHAT_MODEL
+
+    if provider_type == "groq":
+        answer, llm_timings = generate_groq(
+            messages, model=use_model, api_key=api_key
+        )
+        timings.update(llm_timings)
+        return answer, timings
+
+    # Default: Ollama streaming
+    token_iter, stream_timings = stream_chat_ollama(messages, model=use_model)
 
     answer_parts: List[str] = []
     for token in token_iter:

@@ -55,12 +55,14 @@ class RAGAgent(BaseAgent):
         # Low-latency retrieval (no LLM)
         context, sources, retrieval_timings = query_rag(query, top_k=k)
 
-        # Stream LLM answer (Ollama)
+        # Generate LLM answer (Ollama or Groq)
         answer, llm_timings = stream_answer(
             question=query,
             context=context,
             session_id=session_id,
             model=model,
+            provider_type=provider_type,
+            api_key=api_key,
         )
 
         # Log timings (retrieval + LLM)

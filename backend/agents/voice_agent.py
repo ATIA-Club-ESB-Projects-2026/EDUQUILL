@@ -9,6 +9,7 @@ import time
 import asyncio
 import os
 import re
+import logging
 from typing import Dict, Any, Optional
 
 from backend.agents.base_agent import BaseAgent
@@ -16,6 +17,13 @@ from backend.agents.rag_agent import RAGAgent
 from backend.services.audio_pipeline import audio_pipeline, AudioConfig
 from backend.services.voice_utils import synthesize_speech
 from backend.schemas.voice import TTSRequest
+
+logger = logging.getLogger("voice_agent")
+
+# Default LLM provider for voice — prefer Groq (cloud, fast) over Ollama (local)
+VOICE_LLM_PROVIDER = os.getenv("VOICE_LLM_PROVIDER", "groq")
+VOICE_LLM_MODEL = os.getenv("VOICE_LLM_MODEL", "llama-3.1-8b-instant")
+VOICE_GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
 class VoiceAgent(BaseAgent):
     """
@@ -99,11 +107,28 @@ class VoiceAgent(BaseAgent):
             "query": user_text,
             "session_id": session_id,
             "k": 3,
-            "include_sources": False, # Voice doesn't need sources usually
+            "include_sources": False,
+            "provider_type": VOICE_LLM_PROVIDER,
+            "model": VOICE_LLM_MODEL,
+            "api_key": VOICE_GROQ_API_KEY or None,
         }
         
-        rag_result = await self.rag_agent.run(rag_input)
-        assistant_text = rag_result.get("response", "I'm not sure how to respond.")
+        try:
+            rag_result = await self.rag_agent.run(rag_input)
+            assistant_text = rag_result.get("response", "I'm not sure how to respond.")
+        except Exception as e:
+            logger.warning("RAG with %s failed (%s), trying fallback...", VOICE_LLM_PROVIDER, e)
+            # Fallback: try the other provider
+            fallback_provider = "groq" if VOICE_LLM_PROVIDER == "ollama" else "ollama"
+            fallback_model = "llama-3.1-8b-instant" if fallback_provider == "groq" else "mistral:7b-instruct-q4_K_M"
+            rag_input["provider_type"] = fallback_provider
+            rag_input["model"] = fallback_model
+            try:
+                rag_result = await self.rag_agent.run(rag_input)
+                assistant_text = rag_result.get("response", "I'm not sure how to respond.")
+            except Exception as e2:
+                logger.error("Both LLM providers failed: %s", e2)
+                assistant_text = "I'm sorry, I'm having trouble generating a response right now. Please try again."
         
         metrics["rag"] = (time.time() - t_rag) * 1000
 
@@ -130,6 +155,13 @@ class VoiceAgent(BaseAgent):
 
         tts_text = _prepare_tts_text(assistant_text)
 
+        # Default to gTTS if ElevenLabs key is not configured
+        if tts_provider == "elevenlabs":
+            from backend.services.voice_utils import ELEVENLABS_API_KEY, elevenlabs_client
+            if not elevenlabs_client:
+                logger.info("ElevenLabs not configured, falling back to gTTS")
+                tts_provider = "gtts"
+        
         tts_model = (
             os.getenv("ELEVENLABS_MODEL", "eleven_turbo_v2")
             if tts_provider == "elevenlabs"

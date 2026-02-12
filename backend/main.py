@@ -31,8 +31,10 @@ origins = [
     "http://127.0.0.1:8501",
     "http://localhost:5173",     # Vite/React default port
     "http://127.0.0.1:5173",
-    "http://localhost:3000",     # Common dev port
+    "http://localhost:3000",     # Next.js default port
     "http://127.0.0.1:3000",
+    "http://localhost:8010",     # Alternate backend port
+    "http://127.0.0.1:8010",
 ]
 
 app.add_middleware(

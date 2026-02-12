@@ -317,10 +317,18 @@ export default function VoicePage() {
 
   return (
     <TemplateShell title="Voice Assistant">
-      <div className="eduquill-card" style={{ marginBottom: "18px" }}>
-        <div className="eduquill-section-title">Voice Assistant</div>
-        <div className="eduquill-muted">
-          Speak or upload audio to converse with EduQuill.
+      <div className="eduquill-page-header">
+        <div className="eduquill-page-header-info">
+          <h1 className="eduquill-page-title">🎤 Voice Assistant</h1>
+          <p className="eduquill-muted">
+            Speak or upload audio to converse with EduQuill. Supports hands-free
+            mode with automatic silence detection.
+          </p>
+        </div>
+        <div className="eduquill-action-row">
+          <div className="eduquill-pill">
+            Mode: {settings.voiceMode}
+          </div>
         </div>
       </div>
 

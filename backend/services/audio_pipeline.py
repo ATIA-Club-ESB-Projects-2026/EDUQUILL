@@ -1,6 +1,6 @@
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict
 import numpy as np
 import librosa
@@ -9,14 +9,26 @@ from faster_whisper import WhisperModel
 # Global/Singleton models to avoid reloading
 _ASR_MODEL = None
 
+def _detect_device() -> str:
+    """Auto-detect whether CUDA is available."""
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
+
+_DEVICE = _detect_device()
+
 @dataclass
 class AudioConfig:
     enable_speaker: bool = False
     enable_diarization: bool = False
     enable_prosody: bool = True
-    model_size: str = "Systran/faster-whisper-large-v3" # or "large-v3", "large-v2", "tiny", "base", "small", "medium"
-    device: str = "cuda" # or "cpu"
-    compute_type: str = "float16" # or "int8", "int8_float16"
+    # Use smaller model on CPU for speed; large model only if GPU available
+    model_size: str = field(default_factory=lambda: "Systran/faster-whisper-large-v3" if _DEVICE == "cuda" else "base")
+    device: str = field(default_factory=lambda: _DEVICE)
+    # float16 requires GPU; use int8 on CPU
+    compute_type: str = field(default_factory=lambda: "float16" if _DEVICE == "cuda" else "int8")
 
 class AudioPipeline:
     def __init__(self):
