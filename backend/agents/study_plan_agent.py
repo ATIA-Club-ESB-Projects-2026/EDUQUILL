@@ -245,22 +245,27 @@ Return ONLY a JSON array, no other text:
 SCHEDULE_EXTRACTION_PROMPT = """
 You are an expert at analyzing school schedules and timetables.
 The document below was extracted via OCR from a school schedule image/PDF — it may be a TABLE.
+The text is tab-separated to preserve column alignment from the original table layout.
 
 Your task: Parse the timetable and extract ALL class slots for each day of the week.
 
 IMPORTANT:
-- The text may come from a table with days as columns and time slots as rows (or vice versa).
+- The text comes from a table with days as columns (separated by tabs) and time slots as rows.
 - Days may be in French (Lundi, Mardi, Mercredi, Jeudi, Vendredi, Samedi, Dimanche) or English.
-- Times may appear as "8h00", "8:00", "08h00-09h30", "8h-10h", etc.
+- Times may appear as "8h00", "8:00", "08h00-09h30", "8h-10h", "09:00 - 12:15", etc.
 - Each cell in the table represents a class/course at a specific day and time.
-- Extract EVERY class slot you can find.
+- Rooms may appear as "G104", "En ligne", "A4", etc. — include them in subject names if present.
+- Extract EVERY class slot you can find, even if the OCR text is slightly garbled.
+- Use the tab separators to determine which column (day) each text belongs to.
+- The first row usually contains the day names (Lundi, Mardi, etc.).
 
 Analyze and extract:
-- school_start: The earliest class start time across all days (e.g. "08:00")
-- school_end: The latest class end time across all days (e.g. "17:00")
+- school_start: The earliest class start time across all days (e.g. "09:00")
+- school_end: The latest class end time across all days (e.g. "16:45")
 - available_times: When the student is free to study: ["morning", "evening", "weekend"] 
-  (morning = before school, evening = after school, weekend = Saturday/Sunday if no classes)
+  (morning = before first class, evening = after last class, weekend = Saturday/Sunday if no classes)
 - blocked_slots: ALL specific time slots where the student has classes
+- Use lowercase English day names: "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
 
 DOCUMENT CONTENT (OCR extracted — may be from a table):
 {document_text}

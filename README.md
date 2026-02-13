@@ -150,7 +150,7 @@ EduQuill addresses each problem with a specific technical solution:
 
 | Technology | Version | Role in Project |
 |------------|---------|-----------------|
-| **PaddleOCR** | ≥ 3.4 | **Primary OCR engine** — extracts text from school timetable images (PNG/JPG), handles tables, multi-language (French/English), angle correction |
+| **PaddleOCR** | ≥ 3.4 | **Primary OCR engine** — extracts text from school timetable images (PNG/JPG), with **spatial table reconstruction** (bounding box row/column grouping), multi-language (French/English), angle correction |
 | **PaddlePaddle** | ≥ 3.3 | Deep learning framework required by PaddleOCR |
 | **Tesseract (pytesseract)** | ≥ 0.3 | **Fallback OCR engine** — used when PaddleOCR is unavailable |
 | **PyMuPDF (fitz)** | ≥ 1.24 | PDF page rendering to image for OCR processing |
@@ -207,7 +207,7 @@ Input: PDF / TXT / PNG / JPG file
      │         │ PaddleOCR       │
      │         │ • use_angle_cls │  Corrects tilted photos
      │         │ • lang='fr'     │  French + English support
-     │         │ • show_log=False│
+     │         │ • Table-aware   │  Spatial row/col grouping
      │         └──────┬──────────┘
      │                │
      │         (Fallback: Tesseract via PyMuPDF)
@@ -296,11 +296,13 @@ School Timetable (PNG/JPG/PDF)
 ┌─────────────────────────┐
 │ PaddleOCR               │
 │ • Detects text regions   │
-│ • Reads table cells      │
-│ • Preserves spatial info │
+│ • Reads bounding boxes   │
+│ • Groups by Y → rows     │  (same vertical position = same row)
+│ • Sorts by X → columns   │  (left-to-right within each row)
+│ • Tab-separated output   │  (preserves table structure)
 └────────────┬────────────┘
          │
-         ▼  (raw OCR text, up to 8000 chars)
+         ▼  (table-structured OCR text, up to 8000 chars)
 ┌─────────────────────────┐
 │ LLM Schedule Parser      │
 │ (Groq Llama 3.1)         │
@@ -329,6 +331,22 @@ School Timetable (PNG/JPG/PDF)
 
 **Why send full text to LLM (not vector search):** Schedule images are small, structured data. Vector similarity search would fragment the table across unrelated chunks. Sending the full OCR text (truncated at 8000 chars) ensures the LLM sees the complete timetable for accurate parsing.
 
+**Table reconstruction algorithm (PaddleOCR):**
+PaddleOCR returns bounding box coordinates for each detected text block. The `_reconstruct_table_from_ocr()` method:
+1. Computes the center (Y, X) of each bounding box
+2. Sorts all blocks by Y-coordinate
+3. Groups blocks into rows using a threshold: blocks within `0.6 × avg_height` of each other = same row
+4. Within each row, sorts blocks by X-coordinate (left → right)
+5. Joins columns with tab characters (`\t`), rows with newlines
+
+This produces output like:
+```
+Lundi\tMardi\tMercredi\tJeudi\tVendredi
+09:00 - 12:15\t09:00 - 12:15\t09:00 - 12:15\t09:00 - 12:15\t09:00 - 12:15
+INITIATION AUX ERP&CRM\tBUSINESS INTELLIGENCE\tSÉRIES TEMPORELLES\tDATA MARKETING\tADMINISTRATION DES RÉSEAUX
+```
+which the LLM can parse as a proper table.
+
 ---
 
 ### 4. Exam–Chapter Linking
@@ -336,9 +354,11 @@ School Timetable (PNG/JPG/PDF)
 **Goal:** Associate exams with specific chapters so the scheduler can prioritize revision.
 
 **Frontend implementation:**
-- When adding an exam, a `st.multiselect` widget shows all uploaded chapters grouped as `Parent Chapter → Section`
-- Students select which sections are relevant to each exam
-- Each exam stores: `subject`, `date`, `chapters[]` (list of linked section names)
+- Two selection modes via `st.radio`:
+  - **📖 Chapitres entiers** — select parent chapters (e.g., "Récursivité") and all their sections are automatically included
+  - **📄 Sections individuelles** — select specific sections (e.g., "Récursivité → Définition")
+- Students pick whichever granularity suits their exam scope
+- Each exam stores: `subject`, `date`, `chapters[]` (list of linked section names resolved from selection)
 
 **Backend priority calculation:**
 
@@ -550,7 +570,7 @@ EduQuill/
 │   │   └── prompts.py                   # System prompts (EDUQUILL_SYSTEM_PROMPT)
 │   │
 │   ├── services/                        # Business logic
-│   │   ├── document_processor.py        # ★ File processing: PaddleOCR + Tesseract + PyPDF
+│   │   ├── document_processor.py        # ★ File processing: PaddleOCR (table-aware) + Tesseract + PyPDF
 │   │   ├── chunking.py                  # RecursiveCharacterTextSplitter (400/50)
 │   │   ├── embeddings.py                # all-MiniLM-L6-v2 embeddings (@lru_cache)
 │   │   ├── vector_store.py              # ChromaDB CRUD operations
@@ -666,7 +686,8 @@ Or use VS Code tasks: `Ctrl+Shift+P` → "Run Task" → select "Run backend Fast
 ### 3. Link Exams to Chapters
 - Expand **📝 Add Exams**
 - Enter subject name, exam date
-- Select linked chapters from the **multiselect dropdown** (auto-populated from uploads)
+- Choose selection mode: **📖 Chapitres entiers** (select whole chapters) or **📄 Sections individuelles** (pick specific parts)
+- Select linked chapters/sections from the **multiselect dropdown** (auto-populated from uploads)
 - Exam details appear with linked chapter list
 
 ### 4. Generate Plan

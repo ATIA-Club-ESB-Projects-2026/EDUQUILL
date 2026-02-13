@@ -44,11 +44,18 @@ _paddle_ocr_instance = None
 def _get_paddle_ocr():
     global _paddle_ocr_instance
     if _paddle_ocr_instance is None:
-        _paddle_ocr_instance = _PaddleOCR(
-            lang='fr',
-            show_log=False,
-            use_angle_cls=True,
-        )
+        try:
+            _paddle_ocr_instance = _PaddleOCR(
+                lang='fr',
+                show_log=False,
+                use_angle_cls=True,
+            )
+        except TypeError:
+            # Newer PaddleOCR versions removed show_log parameter
+            _paddle_ocr_instance = _PaddleOCR(
+                lang='fr',
+                use_angle_cls=True,
+            )
     return _paddle_ocr_instance
 
 logger = logging.getLogger(__name__)
@@ -115,12 +122,8 @@ class DocumentProcessor:
             try:
                 ocr = _get_paddle_ocr()
                 result = ocr.ocr(file_path, cls=True)
-                lines = []
                 if result and result[0]:
-                    for line in result[0]:
-                        if line and len(line) >= 2:
-                            lines.append(line[1][0])
-                text = '\n'.join(lines)
+                    text = self._reconstruct_table_from_ocr(result[0])
                 ocr_engine = 'paddleocr'
                 logger.info(f"PaddleOCR extracted {len(text)} chars from image '{Path(file_path).name}'")
             except Exception as e:
@@ -149,6 +152,65 @@ class DocumentProcessor:
                 'ocr_engine': ocr_engine
             }
         }
+    
+    @staticmethod
+    def _reconstruct_table_from_ocr(ocr_lines) -> str:
+        """
+        Reconstruct table-like text from PaddleOCR results using spatial coordinates.
+        
+        PaddleOCR returns bounding boxes with text. By sorting by Y (rows) then X (columns),
+        we can reconstruct the table structure, which is critical for schedule/timetable images.
+        
+        Args:
+            ocr_lines: PaddleOCR result lines, each: [bbox, (text, confidence)]
+            
+        Returns:
+            Reconstructed text preserving table layout
+        """
+        if not ocr_lines:
+            return ''
+        
+        # Extract (y_center, x_center, text) for each detected text block
+        items = []
+        for line in ocr_lines:
+            if line and len(line) >= 2:
+                bbox = line[0]  # 4 corner points [[x1,y1],[x2,y2],[x3,y3],[x4,y4]]
+                text = line[1][0]
+                # Calculate center coordinates
+                y_center = sum(pt[1] for pt in bbox) / 4.0
+                x_center = sum(pt[0] for pt in bbox) / 4.0
+                height = max(pt[1] for pt in bbox) - min(pt[1] for pt in bbox)
+                items.append((y_center, x_center, text, height))
+        
+        if not items:
+            return ''
+        
+        # Sort by Y to group into rows
+        items.sort(key=lambda it: it[0])
+        
+        # Determine row grouping threshold (items within this Y-distance = same row)
+        avg_height = sum(it[3] for it in items) / len(items)
+        row_threshold = avg_height * 0.6
+        
+        # Group items into rows
+        rows = []
+        current_row = [items[0]]
+        for item in items[1:]:
+            if abs(item[0] - current_row[-1][0]) <= row_threshold:
+                current_row.append(item)
+            else:
+                rows.append(current_row)
+                current_row = [item]
+        rows.append(current_row)
+        
+        # Sort each row by X (left to right) and join with tab separator
+        result_lines = []
+        for row in rows:
+            row.sort(key=lambda it: it[1])
+            row_text = '\t'.join(it[2] for it in row)
+            result_lines.append(row_text)
+        
+        return '\n'.join(result_lines)
     
     def _process_pdf(self, file_path: str) -> Dict:
         """

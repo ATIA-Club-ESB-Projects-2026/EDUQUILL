@@ -508,8 +508,14 @@ with st.sidebar:
                                                 st.markdown(f"- ⏰ Disponible: {', '.join(extracted_schedule.get('available_times', []))}")
                                                 if extracted_schedule.get('blocked_slots'):
                                                     st.markdown(f"- 🚫 Créneaux bloqués: {len(extracted_schedule['blocked_slots'])}")
-                                                
-                                                st.rerun()
+                                                    for slot in extracted_schedule['blocked_slots']:
+                                                        day = slot.get('day', '?').capitalize()
+                                                        sh = slot.get('start_hour', 0)
+                                                        sm = slot.get('start_minute', 0)
+                                                        eh = slot.get('end_hour', 0)
+                                                        em = slot.get('end_minute', 0)
+                                                        subj = slot.get('subject', '')
+                                                        st.markdown(f"  - {day}: {sh:02d}:{sm:02d} → {eh:02d}:{em:02d} — {subj}")
                                             else:
                                                 st.warning("AI couldn't extract schedule. Try manual setup instead.")
                                         else:
@@ -532,52 +538,88 @@ with st.sidebar:
         
         # Build list of available chapters from uploaded resources for multiselect
         available_chapters = st.session_state.uploaded_resources.get("chapters", [])
-        chapter_options = []
-        chapter_labels = {}  # label -> chapter data mapping
-        for ch in available_chapters:
-            parent = ch.get("parent_chapter") or ch.get("doc_name") or ""
-            section_name = ch.get("name", "?")
-            if parent:
-                label = f"{parent} → {section_name}"
-            else:
-                label = section_name
-            chapter_options.append(label)
-            chapter_labels[label] = {
-                "name": section_name,
-                "parent_chapter": parent
-            }
         
-        if chapter_options:
-            exam_chapters_selected = st.multiselect(
-                "📚 Chapitres liés à cet examen",
-                options=chapter_options,
-                key="new_exam_chapters_multi",
-                help="Sélectionnez les chapitres/sections à réviser pour cet examen"
+        # Group sections by parent chapter
+        from collections import OrderedDict
+        parent_chapters = OrderedDict()
+        for ch in available_chapters:
+            parent = ch.get("parent_chapter") or ch.get("doc_name") or "Autres"
+            if parent not in parent_chapters:
+                parent_chapters[parent] = []
+            parent_chapters[parent].append(ch)
+        
+        if parent_chapters:
+            # Selection mode: chapters or individual sections
+            select_mode = st.radio(
+                "Sélectionner par :",
+                ["📖 Chapitres entiers", "📄 Sections individuelles"],
+                key="exam_select_mode",
+                horizontal=True
             )
+            
+            if select_mode == "📖 Chapitres entiers":
+                chapter_names = list(parent_chapters.keys())
+                exam_chapters_selected_parents = st.multiselect(
+                    "📚 Chapitres liés à cet examen",
+                    options=chapter_names,
+                    key="new_exam_chapters_parent",
+                    help="Sélectionnez les chapitres entiers — toutes leurs sections seront incluses"
+                )
+                # Resolve to all section names within selected parent chapters
+                linked_chapter_names = []
+                for parent_name in exam_chapters_selected_parents:
+                    for sec in parent_chapters[parent_name]:
+                        linked_chapter_names.append(sec.get("name", "?"))
+                
+                # Show what will be included
+                if exam_chapters_selected_parents:
+                    total_sections = len(linked_chapter_names)
+                    st.caption(f"✅ {len(exam_chapters_selected_parents)} chapitre(s) → {total_sections} section(s) incluses")
+            else:
+                # Individual section selection (previous behavior)
+                chapter_options = []
+                chapter_labels = {}
+                for ch in available_chapters:
+                    parent = ch.get("parent_chapter") or ch.get("doc_name") or ""
+                    section_name = ch.get("name", "?")
+                    if parent:
+                        label = f"{parent} → {section_name}"
+                    else:
+                        label = section_name
+                    chapter_options.append(label)
+                    chapter_labels[label] = {
+                        "name": section_name,
+                        "parent_chapter": parent
+                    }
+                
+                exam_chapters_selected_sections = st.multiselect(
+                    "📚 Sections liées à cet examen",
+                    options=chapter_options,
+                    key="new_exam_chapters_multi",
+                    help="Sélectionnez les sections individuelles à réviser pour cet examen"
+                )
+                linked_chapter_names = []
+                for label in exam_chapters_selected_sections:
+                    if label in chapter_labels:
+                        linked_chapter_names.append(chapter_labels[label]["name"])
+                    else:
+                        linked_chapter_names.append(label)
         else:
             st.caption("⚠️ Ajoutez d'abord des documents pour lier les chapitres aux examens")
             exam_chapters_manual = st.text_input("Ou saisir manuellement (séparés par des virgules)", key="new_exam_chapters_manual")
-            exam_chapters_selected = [c.strip() for c in exam_chapters_manual.split(",")] if exam_chapters_manual else []
+            linked_chapter_names = [c.strip() for c in exam_chapters_manual.split(",")] if exam_chapters_manual else []
         
         if st.button("➕ Add Exam", use_container_width=True):
             if exam_subject:
                 if "exams" not in st.session_state.uploaded_resources:
                     st.session_state.uploaded_resources["exams"] = []
                 
-                # Build chapter names for the exam
-                linked_chapter_names = []
-                for label in exam_chapters_selected:
-                    if label in chapter_labels:
-                        linked_chapter_names.append(chapter_labels[label]["name"])
-                    else:
-                        linked_chapter_names.append(label)
-                
                 st.session_state.uploaded_resources["exams"].append({
                     "subject": exam_subject,
                     "date": exam_date.isoformat(),
                     "chapters": linked_chapter_names
                 })
-                st.success(f"✅ Examen {exam_subject} ajouté avec {len(linked_chapter_names)} chapitre(s) lié(s) !")
+                st.success(f"✅ Examen {exam_subject} ajouté avec {len(linked_chapter_names)} section(s) liée(s) !")
                 st.rerun()
             else:
                 st.warning("Please enter a subject name")
