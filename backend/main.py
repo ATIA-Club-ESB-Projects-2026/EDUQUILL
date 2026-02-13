@@ -8,8 +8,17 @@ includes all routers, and configures CORS settings.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api.routes import chat, documents, voice
-from backend.services.rag_fast import init_rag
+from backend.api.routes import chat, documents, study_plan
+
+try:
+    from backend.api.routes import voice
+except ImportError:
+    voice = None
+
+try:
+    from backend.services.rag_fast import init_rag
+except ImportError:
+    init_rag = None
 
 # Load .env if available (keep optional to avoid hard dependency).
 try:
@@ -48,10 +57,13 @@ app.add_middleware(
 # Include routers
 app.include_router(chat.router, prefix="/api/v1", tags=["chat"])
 app.include_router(documents.router, prefix="/api/v1", tags=["documents"])
-app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
+app.include_router(study_plan.router, prefix="/api/v1", tags=["study-plan"])
+if voice:
+    app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
 
 # Initialize RAG components once at startup
-init_rag()
+if init_rag:
+    init_rag()
 
 
 @app.get("/")

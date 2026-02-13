@@ -24,6 +24,10 @@ class DocumentUploadResponse(BaseModel):
     doc_id: str = Field(..., description="Unique document ID")
     filename: str = Field(..., description="Original filename")
     message: str = Field(default="Document uploaded successfully", description="Status message")
+    topics: Optional[List[dict]] = Field(default=None, description="Extracted topics/chapters from syllabus")
+    chunks_count: int = Field(default=0, description="Number of chunks indexed")
+    extracted_text: str = Field(default="", description="Extracted text for user verification")
+    ocr_used: bool = Field(default=False, description="Whether OCR was used for extraction")
 
 
 class DocumentMetadata(BaseModel):

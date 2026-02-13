@@ -1,0 +1,5 @@
+Chapter 1: Introduction to Mathematics
+Chapter 2: Algebra Fundamentals
+Chapter 3: Linear Equations
+Chapter 4: Quadratic Functions
+Chapter 5: Trigonometry Basics
