@@ -66,6 +66,7 @@ class TimeSlot:
 
 
 @dataclass
+@dataclass
 class ScheduledSession:
     """A scheduled study session."""
     id: str
@@ -78,6 +79,7 @@ class ScheduledSession:
     topic: str
     color: str
     notes: str = ""
+    objectives: list = field(default_factory=list)
     is_completed: bool = False
 
 
@@ -184,34 +186,36 @@ class StudyScheduler:
         
         for day, time_ranges in self.availability.items():
             day_lower = day.lower()
+            day_lower = day.lower()
             slots[day_lower] = []
-            
             for time_range in time_ranges:
                 try:
                     # Parse "8:00-11:00" or "8:00 PM - 11:00 PM" format
-                    time_range = time_range.replace(" ", "").upper()
-                    
+                    time_range = time_range.replace(" ","").upper()
                     # Handle AM/PM
                     if "AM" in time_range or "PM" in time_range:
                         parts = time_range.replace("AM", " AM").replace("PM", " PM").split("-")
                         start_str, end_str = parts[0].strip(), parts[1].strip()
-                        
                         start_time = self._parse_12h_time(start_str)
                         end_time = self._parse_12h_time(end_str)
                     else:
                         parts = time_range.split("-")
                         start_parts = parts[0].split(":")
                         end_parts = parts[1].split(":")
-                        
                         start_time = (int(start_parts[0]), int(start_parts[1]) if len(start_parts) > 1 else 0)
                         end_time = (int(end_parts[0]), int(end_parts[1]) if len(end_parts) > 1 else 0)
-                    
-                    slots[day_lower].append(TimeSlot(
-                        day=day_lower,
-                        start_hour=start_time[0],
-                        start_minute=start_time[1],
-                        end_hour=end_time[0],
-                        end_minute=end_time[1]
+                    # Correction : vérifier que le créneau est dans la plage 0-23h
+                    if 0 <= start_time[0] <= 23 and 0 <= end_time[0] <= 23:
+                        slots[day_lower].append(TimeSlot(
+                            day=day_lower,
+                            start_hour=start_time[0],
+                            start_minute=start_time[1],
+                            end_hour=end_time[0],
+                            end_minute=end_time[1]
+                        ))
+                except Exception as e:
+                    print(f"Error parsing time range '{time_range}': {e}")
+                    continue
                     ))
                 except Exception as e:
                     print(f"Error parsing time range '{time_range}': {e}")
@@ -334,7 +338,8 @@ class StudyScheduler:
                         subject=chapter.subject,
                         topic=chapter.name,
                         color=chapter.color or get_subject_color(chapter.subject),
-                        notes=f"Study {chapter.name}"
+                        notes=f"Study {chapter.name}",
+                        objectives=getattr(chapter, "objectives", [])
                     )
                     schedule.append(session)
                     session_id += 1
@@ -497,10 +502,26 @@ def create_schedule_from_input(
             exam_date = exam.get("date")
             if isinstance(exam_date, str):
                 exam_date = datetime.strptime(exam_date, "%Y-%m-%d").date()
+            # Null-safety for chapters
+            chapters = exam.get("chapters")
+            if chapters is None:
+                chapters = []
+            # Convert chapters to list of strings if needed
+            if isinstance(chapters, list):
+                # If chapters is a list of dicts with 'name', extract names
+                if chapters and all(isinstance(ch, dict) for ch in chapters):
+                    chapters = [ch.get("name", str(ch)) for ch in chapters]
+                # If chapters is a list of strings, keep as is
+                elif chapters and all(isinstance(ch, str) for ch in chapters):
+                    pass
+                else:
+                    chapters = []
+            else:
+                chapters = []
             exam_objects.append(ExamInfo(
                 subject=exam.get("subject", "Unknown"),
                 date=exam_date,
-                chapters=exam.get("chapters", [])
+                chapters=chapters
             ))
     
     # Convert school schedule

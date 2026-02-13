@@ -35,21 +35,12 @@ app = FastAPI(
 )
 
 # Configure CORS settings
-origins = [
-    "http://localhost:8501",     # Streamlit default port
-    "http://127.0.0.1:8501",
-    "http://localhost:5173",     # Vite/React default port
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",     # Next.js default port
-    "http://127.0.0.1:3000",
-    "http://localhost:8010",     # Alternate backend port
-    "http://127.0.0.1:8010",
-]
+origins = ["*"]  # Allow all origins in development
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
