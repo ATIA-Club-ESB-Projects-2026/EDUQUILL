@@ -21,6 +21,7 @@ import base64
 import time
 import tempfile
 import pygame
+from datetime import datetime
 from streamlit_mic_recorder import mic_recorder
 from frontend.utils.session_state import init_session_state, persist_state_key
 from frontend.utils.voice_manager import VoiceManager
@@ -170,12 +171,52 @@ def process_pipeline(audio_bytes, filename="recording.wav"):
                 "Total Agent": f"{metrics.get('total_conversation', 0):.0f}ms",
             }
 
+            rag_detail = metrics.get("rag_detail", {}) or {}
+            tts_detail = metrics.get("tts_detail", {}) or {}
+            detail_metrics = {
+                "Audio Decode": f"{metrics.get('audio_decode_ms', 0):.0f}ms",
+                "Audio Preprocess": f"{metrics.get('audio_preprocess_ms', 0):.0f}ms",
+                "Model Load": f"{metrics.get('model_load_ms', 0):.0f}ms",
+                "Audio Pipeline Total": f"{metrics.get('audio_pipeline_total', 0):.0f}ms",
+                "Overhead": f"{metrics.get('overhead', 0):.0f}ms",
+                "File Read": f"{metrics.get('upload_read_ms', 0):.0f}ms",
+                "Temp File Write": f"{metrics.get('temp_file_write_ms', 0):.0f}ms",
+                "Temp File IO Total": f"{metrics.get('temp_file_io_ms', 0):.0f}ms",
+                "Temp File Cleanup": f"{metrics.get('temp_file_cleanup_ms', 0):.0f}ms",
+                "Base64 Encode": f"{metrics.get('audio_base64_ms', 0):.0f}ms",
+            }
+            if rag_detail:
+                detail_metrics.update(
+                    {
+                        "Chroma Init": f"{rag_detail.get('chroma_init_ms', 0):.0f}ms",
+                        "Ollama Embed": f"{rag_detail.get('query_embedding_ms', 0):.0f}ms",
+                        "Chroma Query": f"{rag_detail.get('chroma_query_ms', 0):.0f}ms",
+                        "Context Build": f"{rag_detail.get('context_build_ms', 0):.0f}ms",
+                        "Context Chars (raw)": f"{rag_detail.get('context_chars_before', 0):.0f}",
+                        "Context Chars (final)": f"{rag_detail.get('context_chars_after', 0):.0f}",
+                        "Context Chunks": f"{rag_detail.get('context_chunks', 0):.0f}",
+                        "History Retrieval": f"{rag_detail.get('history_retrieval_ms', 0):.0f}ms",
+                        "Prompt Build": f"{rag_detail.get('prompt_build_ms', 0):.0f}ms",
+                        "Ollama TTFT": f"{rag_detail.get('llm_time_to_first_token_ms', 0):.0f}ms",
+                        "Ollama Chat": f"{rag_detail.get('llm_total_ms', 0):.0f}ms",
+                        "Ollama Output Chars": f"{rag_detail.get('llm_output_chars', 0):.0f}",
+                        "Ollama Chars/s": f"{rag_detail.get('llm_output_chars_per_sec', 0):.1f}",
+                        "Ollama Tokens (est)": f"{rag_detail.get('llm_output_tokens_est', 0):.1f}",
+                        "Ollama Tokens/s (est)": f"{rag_detail.get('llm_output_tokens_per_sec_est', 0):.1f}",
+                    }
+                )
+            if tts_detail:
+                detail_metrics["TTS Provider"] = tts_detail.get("tts_provider", "unknown")
+                detail_metrics["TTS Provider Time"] = f"{tts_detail.get('tts_provider_ms', 0):.0f}ms"
+
             # Save to history
             entry = {
                 "user_text": user_text,
                 "assistant_text": assistant_text,
                 "metrics": paralinguistics,
                 "timing": final_metrics,
+                "timing_detail": detail_metrics,
+                "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "audio_resp": audio_response
             }
             st.session_state.voice_history.insert(0, entry)
@@ -324,6 +365,11 @@ with col2:
             m4.metric("TTS", timings.get("TTS", "0ms"))
             
             st.caption(f"Total Agent: {timings.get('Total Agent', '0ms')}")
+
+            details = latest.get("timing_detail", {})
+            if details:
+                st.write("Detailed breakdown")
+                st.table({"Metric": list(details.keys()), "Value": list(details.values())})
 
         st.divider()
         st.write("History:")

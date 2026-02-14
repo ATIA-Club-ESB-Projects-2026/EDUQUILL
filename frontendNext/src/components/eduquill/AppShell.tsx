@@ -2,41 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import useSWR from "swr";
-import { healthCheck } from "@/lib/apiClient";
 
-const NAV_SECTIONS = [
-  {
-    label: "Learning",
-    items: [
-      { href: "/", icon: "🏠", label: "Home" },
-      { href: "/chat", icon: "💬", label: "AI Tutor" },
-      { href: "/voice", icon: "🎤", label: "Voice Assistant" },
-      { href: "/documents", icon: "📄", label: "Documents" },
-    ],
-  },
-  {
-    label: "Assessment",
-    items: [
-      { href: "/quiz", icon: "📝", label: "Quiz Generator" },
-      { href: "/assessment", icon: "✅", label: "Auto-Grader" },
-      { href: "/dashboard", icon: "📊", label: "Dashboard" },
-    ],
-  },
-  {
-    label: "Planning",
-    items: [
-      { href: "/study-plan", icon: "📚", label: "Study Plan" },
-      { href: "/recommendations", icon: "🌐", label: "Recommendations" },
-    ],
-  },
-  {
-    label: "System",
-    items: [
-      { href: "/settings", icon: "⚙️", label: "Settings" },
-    ],
-  },
+import type { ReactNode } from "react";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Home" },
+  { href: "/chat", label: "Chat" },
+  { href: "/documents", label: "Documents" },
+  { href: "/voice", label: "Voice" },
+  { href: "/hands-free", label: "Hands-Free Usage" },
+  { href: "/settings", label: "Settings" },
+  { href: "/quiz", label: "Quiz Generator" },
+  { href: "/assessment", label: "Assessment" },
+  { href: "/study-plan", label: "Study Plan" },
+  { href: "/recommendations", label: "Recommendations" },
+  { href: "/login", label: "Login" },
+
 ];
 
 export default function AppShell({ children }: { children: ReactNode }) {

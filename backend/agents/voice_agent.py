@@ -102,6 +102,28 @@ class VoiceAgent(BaseAgent):
         # 2. GENERATE RESPONSE (RAG)
         # ---------------------------------------------------------
         t_rag = time.time()
+
+        def _get_int_env(name: str) -> Optional[int]:
+            raw = os.getenv(name)
+            if raw is None or raw == "":
+                return None
+            try:
+                return int(raw)
+            except ValueError:
+                return None
+
+        def _get_bool_env(name: str) -> Optional[bool]:
+            raw = os.getenv(name)
+            if raw is None or raw == "":
+                return None
+            return raw.lower() in {"1", "true", "yes", "on"}
+
+        voice_instruction = os.getenv("VOICE_RESPONSE_STYLE")
+        if voice_instruction is None:
+            voice_instruction = (
+                "Answer in 1-2 short sentences. If more detail might help, end with "
+                "\"Want more detail?\""
+            )
         
         rag_input = {
             "query": user_text,
@@ -112,45 +134,80 @@ class VoiceAgent(BaseAgent):
             "model": VOICE_LLM_MODEL,
             "api_key": VOICE_GROQ_API_KEY or None,
         }
+        if voice_instruction.strip():
+            rag_input["extra_instruction"] = voice_instruction
+        voice_history_limit = _get_int_env("VOICE_HISTORY_LIMIT")
+        if voice_history_limit is not None:
+            rag_input["history_limit"] = voice_history_limit
+        voice_context_chars = _get_int_env("VOICE_RAG_MAX_CONTEXT_CHARS")
+        if voice_context_chars is None:
+            voice_context_chars = 6000
+        if voice_context_chars is not None:
+            rag_input["max_context_chars"] = voice_context_chars
+        voice_chunk_chars = _get_int_env("VOICE_RAG_MAX_CHUNK_CHARS")
+        if voice_chunk_chars is None:
+            voice_chunk_chars = 1200
+        if voice_chunk_chars is not None:
+            rag_input["max_chunk_chars"] = voice_chunk_chars
+        voice_chunk_sentences = _get_int_env("VOICE_RAG_MAX_CHUNK_SENTENCES")
+        if voice_chunk_sentences is None:
+            voice_chunk_sentences = 3
+        if voice_chunk_sentences is not None:
+            rag_input["max_chunk_sentences"] = voice_chunk_sentences
+        voice_extract_sentences = _get_bool_env("VOICE_RAG_EXTRACT_SENTENCES")
+        if voice_extract_sentences is None:
+            voice_extract_sentences = True
+        if voice_extract_sentences is not None:
+            rag_input["extract_sentences"] = voice_extract_sentences
+        voice_strip_boilerplate = _get_bool_env("VOICE_RAG_STRIP_BOILERPLATE")
+        if voice_strip_boilerplate is None:
+            voice_strip_boilerplate = True
+        if voice_strip_boilerplate is not None:
+            rag_input["strip_boilerplate"] = voice_strip_boilerplate
         
-        try:
-            rag_result = await self.rag_agent.run(rag_input)
-            assistant_text = rag_result.get("response", "I'm not sure how to respond.")
-        except Exception as e:
-            logger.warning("RAG with %s failed (%s), trying fallback...", VOICE_LLM_PROVIDER, e)
-            # Fallback: try the other provider
-            fallback_provider = "groq" if VOICE_LLM_PROVIDER == "ollama" else "ollama"
-            fallback_model = "llama-3.1-8b-instant" if fallback_provider == "groq" else "mistral:7b-instruct-q4_K_M"
-            rag_input["provider_type"] = fallback_provider
-            rag_input["model"] = fallback_model
-            try:
-                rag_result = await self.rag_agent.run(rag_input)
-                assistant_text = rag_result.get("response", "I'm not sure how to respond.")
-            except Exception as e2:
-                logger.error("Both LLM providers failed: %s", e2)
-                assistant_text = "I'm sorry, I'm having trouble generating a response right now. Please try again."
+
+        rag_result = await self.rag_agent.run(rag_input)
+        assistant_text = rag_result.get("response", "I'm not sure how to respond.")
+        rag_timings = rag_result.get("timings", {})
+
         
         metrics["rag"] = (time.time() - t_rag) * 1000
+        if rag_timings:
+            metrics["rag_detail"] = rag_timings
 
         # 3. SYNTHESIZE SPEECH (TTS)
         # ---------------------------------------------------------
         t_tts = time.time()
 
         def _prepare_tts_text(text: str) -> str:
-            """Trim text for faster TTS while preserving sentence boundaries."""
-            max_chars = int(os.getenv("TTS_MAX_CHARS", "350"))
-            max_sentences = int(os.getenv("TTS_MAX_SENTENCES", "2"))
+            """Prepare text for TTS, with optional limits via env vars."""
+            def _get_positive_int_env(name: str) -> Optional[int]:
+                raw = os.getenv(name)
+                if raw is None or raw == "":
+                    return None
+                try:
+                    value = int(raw)
+                except ValueError:
+                    return None
+                return value if value > 0 else None
+
+            max_chars = _get_positive_int_env("TTS_MAX_CHARS")
+            max_sentences = _get_positive_int_env("TTS_MAX_SENTENCES")
             cleaned = " ".join(text.split())
             if not cleaned:
                 return cleaned
-            # Split on sentence endings.
-            parts = [p for p in re.split(r"(?<=[.!?])\s+", cleaned) if p]
-            if parts:
-                trimmed = " ".join(parts[:max_sentences])
+
+            # Optional sentence trimming (disabled unless TTS_MAX_SENTENCES > 0).
+            if max_sentences:
+                parts = [p for p in re.split(r"(?<=[.!?])\s+", cleaned) if p]
+                trimmed = " ".join(parts[:max_sentences]) if parts else cleaned
             else:
                 trimmed = cleaned
-            if len(trimmed) > max_chars:
+
+            # Optional character cap (disabled unless TTS_MAX_CHARS > 0).
+            if max_chars and len(trimmed) > max_chars:
                 trimmed = trimmed[:max_chars].rsplit(" ", 1)[0].rstrip()
+
             return trimmed
 
         tts_text = _prepare_tts_text(assistant_text)
@@ -180,6 +237,9 @@ class VoiceAgent(BaseAgent):
             # synthesize_speech returns a StreamingResponse
             # We need the bytes for the frontend to play immediately
             stream_resp = await synthesize_speech(tts_payload)
+            tts_detail = getattr(stream_resp, "tts_metrics", None)
+            if tts_detail:
+                metrics["tts_detail"] = tts_detail
             
             # Read all bytes from the iterator
             audio_bytes = b""
@@ -196,6 +256,16 @@ class VoiceAgent(BaseAgent):
 
         metrics["tts"] = (time.time() - t_tts) * 1000
         metrics["total_conversation"] = (time.time() - t_start) * 1000
+
+        # Break down total time into measured steps + overhead.
+        audio_total = metrics.get("total")
+        if audio_total is None:
+            audio_total = metrics.get("asr", 0.0) + metrics.get("prosody", 0.0)
+        rag_ms = metrics.get("rag", 0.0)
+        tts_ms = metrics.get("tts", 0.0)
+        known_ms = (audio_total or 0.0) + rag_ms + tts_ms
+        metrics["audio_pipeline_total"] = float(audio_total or 0.0)
+        metrics["overhead"] = float(metrics["total_conversation"] - known_ms)
         
         return {
             "user_text": user_text,

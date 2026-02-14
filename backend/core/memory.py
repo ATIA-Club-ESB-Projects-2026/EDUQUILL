@@ -8,48 +8,48 @@ across multiple turns using LangChain's memory interface.
 from typing import List, Dict, Optional, Union
 from langchain_core.messages import HumanMessage, AIMessage
 
-# Try to import LangChain's memory classes, fallback to custom implementation
-try:
-    from langchain.memory import ConversationBufferMemory, ConversationSummaryMemory
-    _USE_LANGCHAIN_MEMORY = True
-except ImportError:
-    try:
-        from langchain_classic.memory import ConversationBufferMemory, ConversationSummaryMemory
-        _USE_LANGCHAIN_MEMORY = True
-    except ImportError:
-        _USE_LANGCHAIN_MEMORY = False
-        
-        # Custom implementation that mimics LangChain's memory interface
-        class ChatMemory:
-            """Simple chat memory that mimics LangChain's ChatMessageHistory interface."""
-            def __init__(self):
-                self.messages: List[Union[HumanMessage, AIMessage]] = []
-            
-            def add_user_message(self, content: str):
-                """Add a user message to the memory."""
-                self.messages.append(HumanMessage(content=content))
-            
-            def add_ai_message(self, content: str):
-                """Add an AI message to the memory."""
-                self.messages.append(AIMessage(content=content))
-            
-            def clear(self):
-                """Clear all messages."""
-                self.messages = []
+_USE_LANGCHAIN_MEMORY = False
 
-        class ConversationBufferMemory:
-            """Simple memory class that mimics LangChain's ConversationBufferMemory interface."""
-            def __init__(self, return_messages=True, memory_key="chat_history"):
-                self.return_messages = return_messages
-                self.memory_key = memory_key
-                self.chat_memory = ChatMemory()
-            
-            def clear(self):
-                """Clear the conversation memory."""
-                self.chat_memory.clear()
 
-        # Alias for compatibility
-        ConversationSummaryMemory = ConversationBufferMemory
+class ChatMemory:
+    """Simple chat memory that mimics LangChain's ChatMessageHistory interface."""
+
+    def __init__(self):
+        self.messages: List[Union[HumanMessage, AIMessage]] = []
+
+    def add_user_message(self, content: str):
+        """Add a user message to the memory."""
+        self.messages.append(HumanMessage(content=content))
+
+    def add_ai_message(self, content: str):
+        """Add an AI message to the memory."""
+        self.messages.append(AIMessage(content=content))
+
+    def clear(self):
+        """Clear all messages."""
+        self.messages = []
+
+
+class ConversationBufferMemory:
+    """Simple memory class that mimics ConversationBufferMemory interface."""
+
+    def __init__(self, return_messages=True, memory_key="chat_history", **kwargs):
+        self.return_messages = return_messages
+        self.memory_key = memory_key
+        self.chat_memory = ChatMemory()
+
+    def clear(self):
+        """Clear the conversation memory."""
+        self.chat_memory.clear()
+
+
+class ConversationSummaryMemory(ConversationBufferMemory):
+    """Compatibility shim; currently behaves like a simple buffer memory."""
+
+    def __init__(self, llm=None, max_token_limit: int = 2000, **kwargs):
+        super().__init__(**kwargs)
+        self.llm = llm
+        self.max_token_limit = max_token_limit
 
 
 # Store memory instances per session
