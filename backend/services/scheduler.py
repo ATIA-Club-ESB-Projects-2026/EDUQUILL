@@ -66,7 +66,6 @@ class TimeSlot:
 
 
 @dataclass
-@dataclass
 class ScheduledSession:
     """A scheduled study session."""
     id: str
@@ -213,10 +212,6 @@ class StudyScheduler:
                             end_hour=end_time[0],
                             end_minute=end_time[1]
                         ))
-                except Exception as e:
-                    print(f"Error parsing time range '{time_range}': {e}")
-                    continue
-                    ))
                 except Exception as e:
                     print(f"Error parsing time range '{time_range}': {e}")
                     continue

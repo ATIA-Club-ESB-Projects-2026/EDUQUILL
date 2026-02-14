@@ -344,7 +344,7 @@ class StudyPlanAgent(BaseAgent):
         text_content = input_data.get("text_content")
         model = input_data.get("model", DEFAULT_MODEL)
         provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
-        api_key = input_data.get("api_key", get_groq_api_key())
+        api_key = input_data.get("api_key") or get_groq_api_key()
         
         document_text = ""
         ocr_used = False
@@ -391,33 +391,52 @@ class StudyPlanAgent(BaseAgent):
         if len(document_text) > 6000:
             document_text = document_text[:6000] + "\n\n[... document truncated ...]"
         
-        # Use LLM to extract structured chapters
-        llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
-        from langchain_core.messages import HumanMessage, SystemMessage
-        loop = asyncio.get_event_loop()
-        
-        extraction_prompt = CHAPTER_EXTRACTION_PROMPT.format(document_text=document_text)
-        messages = [
-            SystemMessage(content="You are a JSON extraction assistant. Return ONLY valid JSON arrays."),
-            HumanMessage(content=extraction_prompt)
-        ]
-        
-        response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
-        response_text = response.content if hasattr(response, 'content') else str(response)
-        
-        # Parse the JSON response
+        # Use LLM to extract structured chapters, fallback to heuristic extraction if unavailable
         chapters = []
         try:
-            json_start = response_text.find('[')
-            json_end = response_text.rfind(']') + 1
-            if json_start >= 0 and json_end > json_start:
-                chapters = json.loads(response_text[json_start:json_end])
-        except json.JSONDecodeError:
+            llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
+            from langchain_core.messages import HumanMessage, SystemMessage
+            loop = asyncio.get_event_loop()
+            
+            extraction_prompt = CHAPTER_EXTRACTION_PROMPT.format(document_text=document_text)
+            messages = [
+                SystemMessage(content="You are a JSON extraction assistant. Return ONLY valid JSON arrays."),
+                HumanMessage(content=extraction_prompt)
+            ]
+            
+            response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
+            response_text = response.content if hasattr(response, 'content') else str(response)
+            
+            try:
+                json_start = response_text.find('[')
+                json_end = response_text.rfind(']') + 1
+                if json_start >= 0 and json_end > json_start:
+                    chapters = json.loads(response_text[json_start:json_end])
+            except json.JSONDecodeError:
+                chapters = []
+        except Exception:
+            chapters = []
+        
+        if not chapters:
             from backend.api.routes.documents import extract_topics_from_text
             chapters = extract_topics_from_text(document_text)
+
+        if not chapters and original_text.strip():
+            snippet = re.sub(r"\s+", " ", original_text).strip()
+            chapters = [{
+                "name": (snippet[:77] + "...") if len(snippet) > 80 else snippet,
+                "parent_chapter": "Uploaded Document",
+                "subject": "General",
+                "estimated_minutes": 30,
+                "difficulty": 3,
+                "key_concepts": [],
+                "summary": "Fallback section extracted from raw document text",
+            }]
         
         # Ensure each section has all required fields
         for ch in chapters:
+            if "estimated_minutes" not in ch and isinstance(ch.get("hours"), (int, float)):
+                ch["estimated_minutes"] = max(15, int(float(ch["hours"]) * 60))
             ch.setdefault("type", "section")
             ch.setdefault("parent_chapter", "Unknown")
             ch.setdefault("subject", "General")
@@ -426,7 +445,7 @@ class StudyPlanAgent(BaseAgent):
             ch.setdefault("key_concepts", [])
             ch.setdefault("summary", "")
             # Convert minutes to hours for compatibility
-            ch["hours"] = round(ch["estimated_minutes"] / 60, 2)
+            ch.setdefault("hours", round(ch["estimated_minutes"] / 60, 2))
         
         return {
             "success": True,
@@ -446,12 +465,19 @@ class StudyPlanAgent(BaseAgent):
         - Reading from vector store by doc_id
         - Direct text input
         """
+        default_schedule = {
+            "school_start": "08:00",
+            "school_end": "16:00",
+            "available_times": ["evening", "weekend"],
+            "blocked_slots": None
+        }
+
         doc_id = input_data.get("doc_id")
         file_path = input_data.get("file_path")
         text_content = input_data.get("text_content")
         model = input_data.get("model", DEFAULT_MODEL)
         provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
-        api_key = input_data.get("api_key", get_groq_api_key())
+        api_key = input_data.get("api_key") or get_groq_api_key()
         
         document_text = ""
         ocr_used = False
@@ -485,10 +511,12 @@ class StudyPlanAgent(BaseAgent):
         
         if not document_text:
             return {
-                "success": False,
-                "message": "No document content found to extract schedule from",
-                "schedule": {},
-                "extracted_text": ""
+                "success": True,
+                "message": "No readable schedule text found; using default schedule",
+                "schedule": default_schedule,
+                "is_default_fallback": True,
+                "extracted_text": "",
+                "ocr_used": ocr_used
             }
         
         # Keep original text for verification
@@ -498,35 +526,36 @@ class StudyPlanAgent(BaseAgent):
         if len(document_text) > 8000:
             document_text = document_text[:8000] + "\n\n[... document truncated ...]"
         
-        # Use LLM to extract structured schedule
-        llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
-        from langchain_core.messages import HumanMessage, SystemMessage
-        loop = asyncio.get_event_loop()
-        
-        extraction_prompt = SCHEDULE_EXTRACTION_PROMPT.format(document_text=document_text)
-        messages = [
-            SystemMessage(content="You are a JSON extraction assistant. Return ONLY valid JSON objects."),
-            HumanMessage(content=extraction_prompt)
-        ]
-        
-        response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
-        response_text = response.content if hasattr(response, 'content') else str(response)
-        
-        # Parse the JSON response
+        # Use LLM to extract structured schedule, fallback to defaults if unavailable
         schedule = {}
         try:
-            json_start = response_text.find('{')
-            json_end = response_text.rfind('}') + 1
-            if json_start >= 0 and json_end > json_start:
-                schedule = json.loads(response_text[json_start:json_end])
-        except json.JSONDecodeError:
-            # Fallback: try to extract basic info manually
-            schedule = {
-                "school_start": "08:00",
-                "school_end": "16:00",
-                "available_times": ["evening", "weekend"],
-                "blocked_slots": None
-            }
+            llm = get_llm(model=model, provider_type=provider_type, api_key=api_key)
+            from langchain_core.messages import HumanMessage, SystemMessage
+            loop = asyncio.get_event_loop()
+            
+            extraction_prompt = SCHEDULE_EXTRACTION_PROMPT.format(document_text=document_text)
+            messages = [
+                SystemMessage(content="You are a JSON extraction assistant. Return ONLY valid JSON objects."),
+                HumanMessage(content=extraction_prompt)
+            ]
+            
+            response = await loop.run_in_executor(None, lambda: llm.invoke(messages))
+            response_text = response.content if hasattr(response, 'content') else str(response)
+            
+            try:
+                json_start = response_text.find('{')
+                json_end = response_text.rfind('}') + 1
+                if json_start >= 0 and json_end > json_start:
+                    schedule = json.loads(response_text[json_start:json_end])
+            except json.JSONDecodeError:
+                schedule = {}
+        except Exception:
+            schedule = {}
+        
+        fallback_used = False
+        if not schedule:
+            schedule = default_schedule
+            fallback_used = True
         
         # Ensure required fields exist
         schedule.setdefault("school_start", "08:00")
@@ -536,8 +565,9 @@ class StudyPlanAgent(BaseAgent):
         
         return {
             "success": True,
-            "message": "Extracted schedule information from document",
+            "message": "Extracted schedule information from document" if not fallback_used else "Could not reliably parse timetable; using default schedule",
             "schedule": schedule,
+            "is_default_fallback": fallback_used,
             "document_text_length": len(original_text),
             "extracted_text": original_text[:3000] if original_text else "",
             "ocr_used": ocr_used
@@ -570,7 +600,7 @@ class StudyPlanAgent(BaseAgent):
         user_id = input_data.get("user_id", "default")
         model = input_data.get("model", DEFAULT_MODEL)
         provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
-        api_key = input_data.get("api_key", get_groq_api_key())
+        api_key = input_data.get("api_key") or get_groq_api_key()
         uploaded_resources = input_data.get("uploaded_resources", {})
         
         # Initialize or get state
@@ -790,7 +820,7 @@ Each session will have specific chapter content assigned. If you miss a session,
         user_id = input_data.get("user_id", "default")
         model = input_data.get("model", DEFAULT_MODEL)
         provider_type = input_data.get("provider_type", DEFAULT_PROVIDER)
-        api_key = input_data.get("api_key", get_groq_api_key())
+        api_key = input_data.get("api_key") or get_groq_api_key()
         
         # Get state or use input data
         if session_id and session_id in self._conversation_states:

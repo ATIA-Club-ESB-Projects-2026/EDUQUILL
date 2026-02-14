@@ -1,4 +1,4 @@
-"""
+﻿"""
 Document Management API endpoints.
 
 This module handles document upload, processing, and management
@@ -23,65 +23,76 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 def extract_topics_from_text(text: str) -> List[dict]:
     """
-    Extract topics/chapters from syllabus text.
-    
-    Looks for patterns like:
-    - Chapter 1: Introduction
-    - Module 1 - Getting Started
-    - 1. First Topic
-    - Week 1: Overview
-    
-    Args:
-        text: The document text
-        
-    Returns:
-        List of topic dictionaries with name, subject, hours, difficulty
+    Extract topics/chapters from syllabus text using robust regex + line fallbacks.
     """
-    topics = []
-    lines = text.split('\n')
-    
+    topics: List[dict] = []
+    seen_names = set()
+    lines = text.split("\n")
+
     patterns = [
-        r'(?:chapter|chapitre|module|unit|section|week|semaine)\s*[:\-]?\s*(\d+)[:\-\.]?\s*(.+)',
-        r'^(\d+)[.\)]\s+(.+)',
-        r'^[•\-\*]\s+(.+)',
+        r"^(?:chapter|chapitre|module|unit|section|week|semaine)\s*[:\-]?\s*(\d+)\s*[:\-.]?\s*(.+)$",
+        r"^(?:chapter|chapitre|module|unit|section|week|semaine)\s*[:\-]?\s*(.+)$",
+        r"^(\d+(?:\.\d+)*)\s*[\)\.\-:]\s+(.+)$",
+        r"^(?:\\u2022|\\-|\\*)\\s+(.+)$",
     ]
-    
-    for line in lines:
-        line = line.strip()
-        if not line or len(line) < 3:
+
+    def add_topic(name: str, hours: float = 2.0, difficulty: int = 3) -> None:
+        topic_name = re.sub(r"\s+", " ", (name or "").strip())
+        if len(topic_name) < 3:
+            return
+        key = topic_name.lower()
+        if key in seen_names:
+            return
+        seen_names.add(key)
+        topics.append(
+            {
+                "name": topic_name,
+                "subject": "General",
+                "hours": hours,
+                "difficulty": difficulty,
+            }
+        )
+
+    for raw_line in lines:
+        line = re.sub(r"\s+", " ", raw_line).strip()
+        if not line:
             continue
-            
-        for pattern in patterns:
+
+        for i, pattern in enumerate(patterns):
             match = re.match(pattern, line, re.IGNORECASE)
-            if match:
-                if len(match.groups()) >= 2:
-                    topic_name = f"Chapter {match.group(1)}: {match.group(2).strip()}"
-                else:
-                    topic_name = match.group(1).strip()
-                
-                if len(topic_name) > 3 and topic_name not in [t["name"] for t in topics]:
-                    topics.append({
-                        "name": topic_name,
-                        "subject": "General",
-                        "hours": 2,
-                        "difficulty": 3
-                    })
-                break
-    
-    # Fallback: if no structured topics found, split by lines
+            if not match:
+                continue
+
+            if i == 0:
+                add_topic(f"Chapter {match.group(1)}: {match.group(2)}")
+            elif i == 1:
+                add_topic(match.group(1))
+            elif i == 2:
+                add_topic(f"{match.group(1)} {match.group(2)}")
+            else:
+                add_topic(match.group(1))
+            break
+
     if not topics:
-        for line in lines:
-            line = line.strip()
-            if line and len(line) > 5 and len(line) < 100:
-                if not any(line.lower().startswith(x) for x in ['#', '//', '/*', 'note:', 'todo:']):
-                    topics.append({
-                        "name": line,
-                        "subject": "General",
-                        "hours": 2,
-                        "difficulty": 3
-                    })
-    
-    return topics[:20]  # Limit to 20 topics
+        for raw_line in lines:
+            line = re.sub(r"\s+", " ", raw_line).strip()
+            if not line:
+                continue
+            if any(line.lower().startswith(x) for x in ["#", "//", "/*", "note:", "todo:"]):
+                continue
+            if re.fullmatch(r"[\W_]+", line):
+                continue
+            if len(line) > 140:
+                line = line[:137].rstrip() + "..."
+            add_topic(line)
+            if len(topics) >= 20:
+                break
+
+    if not topics and text.strip():
+        snippet = re.sub(r"\s+", " ", text).strip()
+        add_topic((snippet[:77] + "...") if len(snippet) > 80 else snippet)
+
+    return topics[:20]
 
 
 @router.post("/upload", response_model=DocumentUploadResponse)
@@ -123,26 +134,47 @@ async def upload_document(file: UploadFile = File(...)):
         # Process document (with OCR if needed)
         from backend.services.document_processor import DocumentProcessor
         processor = DocumentProcessor()
-        process_result = processor.process_document(save_path)
-        extracted_text = process_result.get('text', '')
-        metadata = process_result.get('metadata', {})
-        ocr_used = metadata.get('ocr_used', False)
+        processing_error = None
+        extracted_text = ""
+        metadata = {}
+        ocr_used = False
+        try:
+            process_result = processor.process_document(save_path)
+            extracted_text = process_result.get('text', '')
+            metadata = process_result.get('metadata', {})
+            ocr_used = metadata.get('ocr_used', False)
+        except Exception as e:
+            # Keep upload successful even if extraction fails for a malformed file.
+            processing_error = str(e)
         
         # Ingest into vector store (only for text-bearing documents)
         chunk_count = 0
+        indexing_error = None
         if extracted_text.strip():
-            chunk_count = ingest_document(save_path, doc_id=doc_id, title=file.filename)
+            try:
+                chunk_count = ingest_document(save_path, doc_id=doc_id, title=file.filename)
+            except Exception as e:
+                # Keep upload successful even if indexing fails.
+                indexing_error = str(e)
+                chunk_count = 0
         
         # Extract topics
         extracted_topics = []
         if extracted_text.strip():
             extracted_topics = extract_topics_from_text(extracted_text)
         
+        upload_message = f"Document uploaded and indexed successfully ({chunk_count} chunks)"
+        if processing_error:
+            upload_message = f"Document uploaded but extraction failed: {processing_error}"
+        if indexing_error:
+            upload_message = f"Document uploaded but indexing failed: {indexing_error}"
+        if ocr_used:
+            upload_message += " [OCR used]"
+
         return DocumentUploadResponse(
             doc_id=doc_id, 
             filename=file.filename,
-            message=f"Document uploaded and indexed successfully ({chunk_count} chunks)"
-                    + (" [OCR used]" if ocr_used else ""),
+            message=upload_message,
             topics=extracted_topics,
             chunks_count=chunk_count,
             extracted_text=extracted_text[:3000] if extracted_text else "",
@@ -204,3 +236,4 @@ async def delete_document(doc_id: str):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+

@@ -294,7 +294,7 @@ with st.sidebar:
                         mime_type = mime_map.get(ext, 'application/octet-stream')
                         files = {"file": (course_doc.name, course_doc, mime_type)}
                         upload_resp = requests.post(
-                            "http://localhost:8000/api/v1/documents/upload",
+                            "http://localhost:8010/api/v1/documents/upload",
                             files=files,
                             timeout=120
                         )
@@ -318,7 +318,7 @@ with st.sidebar:
                                     st.session_state.uploaded_resources.setdefault("doc_ids", []).append(doc_id)
                                 st.info(f"📖 Extraction des chapitres pour {course_doc.name}...")
                                 extract_resp = requests.post(
-                                    "http://localhost:8000/api/v1/study-plan/extract-chapters",
+                                    "http://localhost:8010/api/v1/study-plan/extract-chapters",
                                     json={
                                         "doc_id": doc_id,
                                         "model": model,
@@ -452,7 +452,7 @@ with st.sidebar:
                             # Upload file to backend
                             files = {"file": (schedule_file.name, schedule_file, mime_type)}
                             response = requests.post(
-                                "http://localhost:8000/api/v1/documents/upload",
+                                "http://localhost:8010/api/v1/documents/upload",
                                 files=files,
                                 timeout=120
                             )
@@ -480,7 +480,7 @@ with st.sidebar:
                                     st.info("📅 Extracting schedule information...")
                                     try:
                                         extract_resp = requests.post(
-                                            "http://localhost:8000/api/v1/study-plan/extract-schedule",
+                                            "http://localhost:8010/api/v1/study-plan/extract-schedule",
                                             json={
                                                 "doc_id": doc_id,
                                                 "text_content": upload_text,
@@ -792,7 +792,7 @@ with tab1:
                         }
                         
                         response = requests.post(
-                            "http://localhost:8000/api/v1/study-plan/generate",
+                            "http://localhost:8010/api/v1/study-plan/generate",
                             json=request_data,
                             timeout=60
                         )
@@ -829,7 +829,7 @@ with tab1:
                     resources = st.session_state.uploaded_resources
                     
                     response = requests.post(
-                        "http://localhost:8000/api/v1/study-plan/chat",
+                        "http://localhost:8010/api/v1/study-plan/chat",
                         json={
                             "session_id": st.session_state.study_plan_session_id,
                             "user_id": "default",
@@ -983,7 +983,7 @@ with tab2:
                                             try:
                                                 import requests
                                                 requests.post(
-                                                    "http://localhost:8000/api/v1/study-plan/mark-session",
+                                                    "http://localhost:8010/api/v1/study-plan/mark-session",
                                                     json={"plan_id": st.session_state.current_plan_id, "session_id": sid, "status": "completed"},
                                                     timeout=10
                                                 )
@@ -998,7 +998,7 @@ with tab2:
                                                 import requests
                                                 with st.spinner("🔄 Réorganisation de l'emploi du temps..."):
                                                     resp = requests.post(
-                                                        "http://localhost:8000/api/v1/study-plan/mark-session",
+                                                        "http://localhost:8010/api/v1/study-plan/mark-session",
                                                         json={"plan_id": st.session_state.current_plan_id, "session_id": sid, "status": "missed"},
                                                         timeout=30
                                                     )
