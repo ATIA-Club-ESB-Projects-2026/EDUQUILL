@@ -5,9 +5,10 @@ import useSWR from "swr";
 import { healthCheck, listDocuments } from "@/lib/apiClient";
 
 export default function DashboardPage() {
-  const { data: backendHealthy } = useSWR("health-dash", healthCheck, {
-    refreshInterval: 15000,
+  const { data: backendHealthy } = useSWR("health-check", healthCheck, {
+    refreshInterval: 30000,
   });
+  const isBackendHealthy = backendHealthy?.status === "healthy";
   const { data: docsData } = useSWR("docs-dash", listDocuments);
 
   const docCount = docsData?.total ?? 0;
@@ -25,10 +26,10 @@ export default function DashboardPage() {
         <div className="eduquill-action-row">
           <div
             className={`eduquill-pill ${
-              backendHealthy ? "success" : backendHealthy === false ? "error" : ""
+              isBackendHealthy ? "success" : isBackendHealthy === false ? "error" : ""
             }`}
           >
-            {backendHealthy ? "● System Online" : backendHealthy === false ? "● Offline" : "Checking..."}
+            {isBackendHealthy ? "● System Online" : isBackendHealthy === false ? "● Offline" : "Checking..."}
           </div>
         </div>
       </div>

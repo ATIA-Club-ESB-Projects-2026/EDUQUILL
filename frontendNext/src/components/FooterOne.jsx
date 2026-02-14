@@ -79,6 +79,14 @@ const FooterOne = () => {
                   </li>
                   <li className='mb-16'>
                     <Link
+                      href='/translation'
+                      className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
+                    >
+                      Multilingual Chat
+                    </Link>
+                  </li>
+                  <li className='mb-16'>
+                    <Link
                       href='/voice'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >

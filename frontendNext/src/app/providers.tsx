@@ -6,14 +6,15 @@ import { SettingsProvider } from "@/lib/settings";
 
 export default function Providers({ children }: { children: ReactNode }) {
   return (
-    <SettingsProvider>
-      <SWRConfig
-        value={{
-          revalidateOnFocus: false,
-        }}
-      >
+    <SWRConfig
+      value={{
+        revalidateOnFocus: false,
+        shouldRetryOnError: false,
+      }}
+    >
+      <SettingsProvider>
         {children}
-      </SWRConfig>
-    </SettingsProvider>
+      </SettingsProvider>
+    </SWRConfig>
   );
 }

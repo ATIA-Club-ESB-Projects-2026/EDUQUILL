@@ -7,10 +7,17 @@ import {
   chatQuery,
   clearChatHistory,
   healthCheck,
-  type ChatSource,
 } from "@/lib/apiClient";
 import { getModelOptions } from "@/lib/utils";
 import { useSettings } from "@/lib/settings";
+
+type ChatSource = {
+  doc_id: string;
+  title: string;
+  chunk_index: number;
+  text: string;
+  score: number;
+};
 
 type ChatMessage = {
   role: "user" | "assistant";
@@ -31,14 +38,16 @@ export default function ChatPage() {
     refreshInterval: 10000,
   });
 
+  const isBackendHealthy = backendHealthy?.status === "healthy";
+
   const modelOptions = useMemo(
     () => getModelOptions(settings.chatProvider),
     [settings.chatProvider]
   );
 
   useEffect(() => {
-    if (!modelOptions.includes(settings.chatModel)) {
-      updateSettings({ chatModel: modelOptions[0] });
+    if (!modelOptions.some(model => model.value === settings.chatModel)) {
+      updateSettings({ chatModel: modelOptions[0]?.value });
     }
   }, [modelOptions, settings.chatModel, updateSettings]);
 
@@ -120,10 +129,10 @@ export default function ChatPage() {
           </button>
           <div
             className={`eduquill-pill ${
-              backendHealthy ? "success" : backendHealthy === false ? "error" : ""
+              isBackendHealthy ? "success" : isBackendHealthy === false ? "error" : ""
             }`}
           >
-            {backendHealthy ? "● Connected" : backendHealthy === false ? "● Offline" : "Checking..."}
+            {isBackendHealthy ? "● Connected" : isBackendHealthy === false ? "● Offline" : "Checking..."}
           </div>
         </div>
       </div>
@@ -161,8 +170,8 @@ export default function ChatPage() {
                 onChange={(event) => updateSettings({ chatModel: event.target.value })}
               >
                 {modelOptions.map((model) => (
-                  <option key={model} value={model}>
-                    {model}
+                  <option key={model.value} value={model.value}>
+                    {model.label}
                   </option>
                 ))}
               </select>

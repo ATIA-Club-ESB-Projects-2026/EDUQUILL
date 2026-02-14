@@ -69,6 +69,7 @@ const HeaderOne = () => {
       label: "AI Tools",
       links: [
         { href: "/chat", label: "💬 AI Tutor Chat" },
+        { href: "/translation", label: "🌐 Multilingual Chat" },
         { href: "/voice", label: "🎤 Voice Assistant" },
         { href: "/documents", label: "📄 Documents" },
       ],
