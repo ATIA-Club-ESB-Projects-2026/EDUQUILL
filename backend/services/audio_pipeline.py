@@ -25,7 +25,7 @@ class AudioPipeline:
         # For this implementation, we will check if it's already loaded
         self.asr_model = _ASR_MODEL
     
-    def load_models(self, cfg: AudioConfig):
+    def load_models(self, cfg: AudioConfig) -> float:
         """
         Explicitly load models if not already loaded.
         """
@@ -33,38 +33,53 @@ class AudioPipeline:
         if _ASR_MODEL is None:
             print(f"Loading Faster-Whisper model: {cfg.model_size} on {cfg.device}...")
             try:
+                t0 = time.time()
                 _ASR_MODEL = WhisperModel(
                     cfg.model_size, 
                     device=cfg.device, 
                     compute_type=cfg.compute_type
                 )
+                self.asr_model = _ASR_MODEL
+                load_ms = (time.time() - t0) * 1000
                 print("Faster-Whisper model loaded.")
+                return load_ms
             except Exception as e:
                 print(f"Error loading Faster-Whisper: {e}")
                 # Do not fallback to CPU when CUDA is requested.
                 raise
         self.asr_model = _ASR_MODEL
+        return 0.0
 
     def build_user_state(self, audio: str | np.ndarray, sr: int, session_id: str, cfg: AudioConfig) -> Dict[str, Any]:
         """
         Main pipeline entry point.
         """
         processing_start = time.time()
-        metrics = {"asr": 0.0, "prosody": 0.0, "total": 0.0}
+        metrics = {
+            "asr": 0.0,
+            "prosody": 0.0,
+            "total": 0.0,
+            "audio_decode_ms": 0.0,
+            "audio_preprocess_ms": 0.0,
+            "model_load_ms": 0.0,
+        }
 
         # Ensure models are loaded
         if self.asr_model is None:
-            self.load_models(cfg)
+            metrics["model_load_ms"] = self.load_models(cfg)
 
         # Decode audio if string (path) provided
         if isinstance(audio, str):
             from faster_whisper import decode_audio
             # decode_audio returns formatted audio for whisper (16k mono)
             # It handles various formats using av/ffmpeg if available
+            t0 = time.time()
             audio = decode_audio(audio)
+            metrics["audio_decode_ms"] = (time.time() - t0) * 1000
             sr = 16000 # decode_audio resamples to 16k
             
         # --- PREPROCESSING (VAD & Noise Reduction) ---
+        t0 = time.time()
         try:
             from backend.services.vad import VoiceProcessor
             processor = VoiceProcessor(sample_rate=sr)
@@ -73,6 +88,8 @@ class AudioPipeline:
             # Clip to valid range for float32 audio [-1.0, 1.0] if needed, though whisper is robust
         except Exception as e:
             print(f"Preprocessing failed: {e}")
+        finally:
+            metrics["audio_preprocess_ms"] = (time.time() - t0) * 1000
         # ---------------------------------------------
 
         # 1) ASR (always)

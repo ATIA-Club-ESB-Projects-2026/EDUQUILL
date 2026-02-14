@@ -85,13 +85,19 @@ async def _synthesize_gtts(payload: TTSRequest):
     Synthesize speech using gTTS (Google Text-to-Speech).
     """
     try:
+        t0 = time.time()
         mp3_fp = io.BytesIO()
         # gTTS is synchronous, but fast enough for small texts. 
         # Ideally run in executor if very slow, but for now simple correct.
         tts = gTTS(text=payload.text, lang=payload.language)
         tts.write_to_fp(mp3_fp)
         mp3_fp.seek(0)
-        return StreamingResponse(mp3_fp, media_type="audio/mpeg")
+        resp = StreamingResponse(mp3_fp, media_type="audio/mpeg")
+        resp.tts_metrics = {
+            "tts_provider": "gtts",
+            "tts_provider_ms": (time.time() - t0) * 1000,
+        }
+        return resp
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"gTTS synthesis failed: {str(e)}")
 
@@ -100,6 +106,7 @@ async def _synthesize_elevenlabs(payload: TTSRequest):
     Synthesize speech using ElevenLabs TTS API.
     """
     try:
+        t0 = time.time()
         if not elevenlabs_client:
             raise HTTPException(
                 status_code=500, 
@@ -215,9 +222,14 @@ async def _synthesize_elevenlabs(payload: TTSRequest):
                     audio_bytes += bytes(chunk)
         
         # Return as streaming response
-        return StreamingResponse(
+        resp = StreamingResponse(
             io.BytesIO(audio_bytes), 
             media_type="audio/mpeg"
         )
+        resp.tts_metrics = {
+            "tts_provider": "elevenlabs",
+            "tts_provider_ms": (time.time() - t0) * 1000,
+        }
+        return resp
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"TTS synthesis failed: {str(e)}")

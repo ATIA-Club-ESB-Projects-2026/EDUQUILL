@@ -51,9 +51,27 @@ class RAGAgent(BaseAgent):
         model = input_data.get("model", "llama3")
         provider_type = input_data.get("provider_type", "ollama")
         api_key = input_data.get("api_key")
+        max_context_chars = input_data.get("max_context_chars")
+        max_chunk_chars = input_data.get("max_chunk_chars")
+        max_chunk_sentences = input_data.get("max_chunk_sentences")
+        extract_sentences = input_data.get("extract_sentences")
+        strip_boilerplate = input_data.get("strip_boilerplate")
+        history_limit = input_data.get("history_limit")
+        extra_instruction = input_data.get("extra_instruction")
         
         # Low-latency retrieval (no LLM)
-        context, sources, retrieval_timings = query_rag(query, top_k=k)
+        query_kwargs = {"top_k": k}
+        if max_context_chars is not None:
+            query_kwargs["max_context_chars"] = max_context_chars
+        if max_chunk_chars is not None:
+            query_kwargs["max_chunk_chars"] = max_chunk_chars
+        if max_chunk_sentences is not None:
+            query_kwargs["max_chunk_sentences"] = max_chunk_sentences
+        if extract_sentences is not None:
+            query_kwargs["extract_sentences"] = extract_sentences
+        if strip_boilerplate is not None:
+            query_kwargs["strip_boilerplate"] = strip_boilerplate
+        context, sources, retrieval_timings = query_rag(query, **query_kwargs)
 
         # Stream LLM answer (Ollama)
         answer, llm_timings = stream_answer(
@@ -61,6 +79,8 @@ class RAGAgent(BaseAgent):
             context=context,
             session_id=session_id,
             model=model,
+            extra_instruction=extra_instruction,
+            history_limit=history_limit,
         )
 
         # Log timings (retrieval + LLM)
@@ -81,10 +101,16 @@ class RAGAgent(BaseAgent):
         # Update memory
         add_message(session_id, query, answer)
         
+        timings = {**retrieval_timings, **llm_timings}
+        timings["rag_total_ms"] = retrieval_timings.get("total_ms", 0.0) + llm_timings.get(
+            "llm_total_ms", 0.0
+        )
+
         return {
             "response": answer,
             "sources": sources if include_sources else [],
-            "session_id": session_id
+            "session_id": session_id,
+            "timings": timings,
         }
     
     async def query(

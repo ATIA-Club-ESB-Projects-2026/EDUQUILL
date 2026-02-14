@@ -71,6 +71,7 @@ const HeaderOne = () => {
         { href: "/chat", label: "Chat" },
         { href: "/documents", label: "Documents" },
         { href: "/voice", label: "Voice Assistant" },
+        { href: "/hands-free", label: "Hands-Free Usage" },
         { href: "/settings", label: "Settings" },
         { href: "/login", label: "Login" },
       ],

@@ -8,6 +8,7 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import Optional
 import io
 import os
+import time
 import numpy as np
 import librosa
 import soundfile as sf # fallback or alternative
@@ -47,14 +48,25 @@ async def converse(
         
     import tempfile
     suffix = os.path.splitext(file.filename)[1] or ".wav"
+    result = None
+    file_metrics = {}
     
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp_path = tmp.name
         try:
+            t_read = time.time()
             content = await file.read()
+            file_metrics["upload_read_ms"] = (time.time() - t_read) * 1000
+
+            t_write = time.time()
             tmp.write(content)
             tmp.flush()
             tmp.close()
+            file_metrics["temp_file_write_ms"] = (time.time() - t_write) * 1000
+            file_metrics["temp_file_io_ms"] = (
+                file_metrics.get("upload_read_ms", 0.0)
+                + file_metrics.get("temp_file_write_ms", 0.0)
+            )
             
             result = await voice_agent.converse(
                 audio_path=tmp_path,
@@ -62,10 +74,16 @@ async def converse(
                 tts_provider=tts_provider,
                 voice_id=voice_id
             )
+            if isinstance(result, dict):
+                result.setdefault("metrics", {})
+                result["metrics"].update(file_metrics)
             
             # Encode audio to base64 for JSON response
             if result.get("audio_response"):
+                t_b64 = time.time()
                 result["audio_base64"] = base64.b64encode(result["audio_response"]).decode('utf-8')
+                result.setdefault("metrics", {})
+                result["metrics"]["audio_base64_ms"] = (time.time() - t_b64) * 1000
                 del result["audio_response"] # Remove bytes
             
             return result
@@ -74,7 +92,11 @@ async def converse(
             raise HTTPException(status_code=500, detail=f"Converse failed: {str(e)}")
         finally:
             if os.path.exists(tmp_path):
+                t_cleanup = time.time()
                 os.unlink(tmp_path)
+                if isinstance(result, dict):
+                    result.setdefault("metrics", {})
+                    result["metrics"]["temp_file_cleanup_ms"] = (time.time() - t_cleanup) * 1000
 
 @router.post("/process", response_model=VoiceProcessResponse)
 async def process_voice(

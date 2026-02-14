@@ -6,12 +6,21 @@ import { voiceConverse } from "@/lib/apiClient";
 import { base64ToBlob, formatDuration } from "@/lib/utils";
 import { useAudioRecorder } from "@/lib/useAudioRecorder";
 import { useSettings } from "@/lib/settings";
+import {
+  consumeHandsFreeStartRequest,
+  loadVoiceHistory,
+  saveVoiceHistory,
+  type VoiceHistoryItem,
+} from "@/lib/voiceHistory";
 
 type VoiceEntry = {
+  id: string;
+  title: string;
   userText: string;
   assistantText: string;
   metrics: Record<string, number>;
   paralinguistics: Record<string, any>;
+  createdAt: string;
   audioUrl?: string;
 };
 
@@ -32,6 +41,13 @@ const VOICE_OPTIONS = [
   "Arnold",
   "Sam",
 ];
+
+function buildConversationTitle(text: string) {
+  const cleaned = (text || "").trim().replace(/\s+/g, " ");
+  if (!cleaned) return "Untitled conversation";
+  const words = cleaned.split(" ").slice(0, 7).join(" ");
+  return words.length < cleaned.length ? `${words}...` : words;
+}
 
 export default function VoicePage() {
   const { settings, updateSettings } = useSettings();
@@ -58,6 +74,19 @@ export default function VoicePage() {
   useEffect(() => {
     handsFreeActiveRef.current = handsFreeActive;
   }, [handsFreeActive]);
+
+  useEffect(() => {
+    const persisted = loadVoiceHistory();
+    if (!persisted.length) return;
+    setHistory(
+      persisted.map((item, index) => ({
+        id: item.id || `history-${index}-${item.createdAt || "unknown"}`,
+        title: item.title || buildConversationTitle(item.userText || ""),
+        ...item,
+        audioUrl: undefined,
+      }))
+    );
+  }, []);
 
   const ttsProvider = useMemo(
     () => (settings.ttsProvider === "ElevenLabs (Premium)" ? "elevenlabs" : "gtts"),
@@ -106,14 +135,33 @@ export default function VoicePage() {
         : undefined;
 
       const entry: VoiceEntry = {
+        id:
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        title: buildConversationTitle(response.user_text || ""),
         userText: response.user_text || "",
         assistantText: response.assistant_text || "",
         metrics: response.metrics || {},
         paralinguistics: response.paralinguistics || {},
+        createdAt: new Date().toISOString(),
         audioUrl,
       };
 
-      setHistory((prev) => [entry, ...prev]);
+      setHistory((prev) => {
+        const next = [entry, ...prev];
+        const persisted: VoiceHistoryItem[] = next.slice(0, 30).map((item) => ({
+          id: item.id,
+          title: item.title,
+          userText: item.userText,
+          assistantText: item.assistantText,
+          metrics: item.metrics,
+          paralinguistics: item.paralinguistics,
+          createdAt: item.createdAt,
+        }));
+        saveVoiceHistory(persisted);
+        return next;
+      });
 
       if (audioUrl && options.autoPlay) {
         try {
@@ -311,6 +359,13 @@ export default function VoicePage() {
       stopHandsFree();
     }
   }, [settings.voiceMode]);
+
+  useEffect(() => {
+    if (settings.voiceMode !== "Local (Hands-Free)") return;
+    if (handsFreeActiveRef.current || processing) return;
+    if (!consumeHandsFreeStartRequest()) return;
+    void startHandsFree();
+  }, [settings.voiceMode, processing]);
 
   const latest = history[0];
   const metrics = latest?.metrics || {};
@@ -515,6 +570,9 @@ export default function VoicePage() {
                   <div className="eduquill-section-title">History</div>
                   {history.slice(1).map((item, index) => (
                     <div key={`history-${index}`} style={{ marginBottom: "10px" }}>
+                      <div className="eduquill-muted">
+                        {new Date(item.createdAt).toLocaleString()}
+                      </div>
                       <div className="eduquill-muted">
                         You: {item.userText.slice(0, 50)}
                       </div>

@@ -9,12 +9,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import chat, documents, voice
-from backend.services.rag_fast import init_rag
+from backend.services.rag_fast import init_rag, warmup_ollama
 
 # Load .env if available (keep optional to avoid hard dependency).
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(override=True)
 except Exception:
     pass
 
@@ -50,6 +50,7 @@ app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
 
 # Initialize RAG components once at startup
 init_rag()
+warmup_ollama()
 
 
 @app.get("/")
