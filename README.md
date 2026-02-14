@@ -2,6 +2,8 @@
 
 > An intelligent study planning system that reads course documents, extracts chapters via LLM, scans school timetables with OCR, links chapters to exams, and generates optimized study schedules using **Google OR-Tools constraint programming**. When a student misses a session, the entire future schedule is **automatically rebuilt** to recover lost study time.
 
+EduQuill ships with **two frontends**: the original **Streamlit** prototype and a production-ready **Next.js 16** web application (Bootstrap 5). Both consume the same FastAPI backend.
+
 ---
 
 ## Table of Contents
@@ -22,6 +24,7 @@
 - [Installation & Setup](#installation--setup)
 - [Usage Workflow](#usage-workflow)
 - [API Reference](#api-reference)
+- [Screenshots](#screenshots)
 - [License](#license)
 
 ---
@@ -55,61 +58,71 @@ EduQuill addresses each problem with a specific technical solution:
 ## System Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        FRONTEND (Streamlit)                         │
-│                                                                     │
-│  ┌─────────────────┐  ┌──────────────┐  ┌───────────────────────┐  │
-│  │ Document Upload  │  │ Schedule OCR │  │ Study Plan Calendar   │  │
-│  │ (multi-file,     │  │ (PNG/JPG/PDF │  │ (day selector, session│  │
-│  │  PDF/TXT/PNG)    │  │  → timetable)│  │  cards, ✅/❌ buttons)│  │
-│  └────────┬─────────┘  └──────┬───────┘  └───────────┬───────────┘  │
-│           │                   │                      │              │
-│  ┌────────▼───────────────────▼──────────────────────▼───────────┐  │
-│  │ Exam Manager (multiselect chapters → exam, date picker)       │  │
-│  └───────────────────────────┬───────────────────────────────────┘  │
-│                              │  HTTP REST (requests)                │
-└──────────────────────────────┼──────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│                    FRONTEND — Next.js 16 (primary)                         │
+│                    http://localhost:3000                                    │
+│                                                                            │
+│  ┌────────────────┐ ┌──────────────┐ ┌─────────────────┐ ┌─────────────┐  │
+│  │ Study Planner  │ │ Dashboard    │ │ Document Mgmt   │ │ RAG Chat    │  │
+│  │ chat + calendar│ │ analytics,   │ │ upload, list,   │ │ ask questions│  │
+│  │ day selector,  │ │ progress ring│ │ multi-format    │ │ over docs   │  │
+│  │ ✅/❌ buttons  │ │ subject bars │ │ PDF/TXT/PNG     │ │             │  │
+│  └───────┬────────┘ └──────┬───────┘ └────────┬────────┘ └──────┬──────┘  │
+│          │                 │                   │                 │         │
+│          └─────────── fetch() → apiClient.ts ──┘─────────────────┘         │
+│                       (typed helpers, field mapping)                        │
+│  Tech: React 18 · Bootstrap 5 · SCSS · SWR                                │
+└──────────────────────────────┬─────────────────────────────────────────────┘
                                │
-┌──────────────────────────────▼──────────────────────────────────────┐
-│                        BACKEND (FastAPI)                             │
-│                                                                      │
-│  ┌──── API Layer (FastAPI Routes) ──────────────────────────────┐   │
-│  │ POST /extract-chapters    POST /extract-schedule              │   │
-│  │ POST /generate            POST /mark-session                  │   │
-│  │ POST /reschedule          POST /chat                          │   │
-│  │ POST /documents/upload    GET  /documents/list                │   │
-│  └──────────────┬───────────────────────────────┬───────────────┘   │
-│                 │                               │                    │
-│  ┌──── Agent Layer ────────┐    ┌──── Service Layer ─────────────┐  │
-│  │                         │    │                                 │  │
-│  │  StudyPlanAgent         │    │  DocumentProcessor              │  │
-│  │  ├─ extract chapters    │    │  ├─ PaddleOCR (primary)         │  │
-│  │  ├─ extract schedule    │    │  ├─ Tesseract (fallback)        │  │
-│  │  ├─ generate plan       │    │  └─ PyPDF / PyMuPDF             │  │
-│  │  ├─ mark session        │    │                                 │  │
-│  │  └─ reschedule (OR-Tools│    │  ChunkingService                │  │
-│  │     full rebuild)       │    │  └─ RecursiveCharacterTextSplit  │  │
-│  │                         │    │                                 │  │
-│  │  RAGAgent               │    │  EmbeddingService               │  │
-│  │  └─ vector search + LLM │    │  └─ all-MiniLM-L6-v2            │  │
-│  │                         │    │                                 │  │
-│  └─────────────────────────┘    │  VectorStore (ChromaDB)         │  │
-│                                 │  RetrievalService (RAG)         │  │
-│  ┌──── Core Layer ──────────┐   │  StudyScheduler (OR-Tools)      │  │
-│  │ LLMManager (Groq/Ollama) │   │                                 │  │
-│  │ ConversationMemory       │   └─────────────────────────────────┘  │
-│  │ Prompt Templates         │                                        │
-│  └──────────────────────────┘                                        │
-└──────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────┼─────────────────────────────────────────────┐
+│                    FRONTEND — Streamlit (legacy prototype)                  │
+│                    http://localhost:8501                                    │
+│  Same feature set (study plan, RAG chat, documents, quiz, assessment)      │
+│  Tech: Streamlit 1.29 · Plotly · Pandas                                    │
+└──────────────────────────────┼─────────────────────────────────────────────┘
+                               │  HTTP REST / JSON
+┌──────────────────────────────▼─────────────────────────────────────────────┐
+│                        BACKEND (FastAPI)                                    │
+│                        http://localhost:8000                                │
+│                                                                            │
+│  ┌──── API Layer (FastAPI Routes) ──────────────────────────────────┐      │
+│  │ POST /extract-chapters    POST /extract-schedule                  │      │
+│  │ POST /generate            POST /mark-session                      │      │
+│  │ POST /reschedule          POST /chat                              │      │
+│  │ POST /documents/upload    GET  /documents/list                    │      │
+│  │ GET  /plans               GET  /plan/{id}                         │      │
+│  └──────────────┬───────────────────────────────┬───────────────────┘      │
+│                 │                               │                          │
+│  ┌──── Agent Layer ────────┐    ┌──── Service Layer ─────────────────┐     │
+│  │                         │    │                                     │     │
+│  │  StudyPlanAgent         │    │  DocumentProcessor                  │     │
+│  │  ├─ extract chapters    │    │  ├─ PaddleOCR (primary, table-aware)│     │
+│  │  ├─ extract schedule    │    │  ├─ Tesseract (fallback)            │     │
+│  │  ├─ generate plan       │    │  └─ PyPDF / PyMuPDF                 │     │
+│  │  ├─ mark session        │    │                                     │     │
+│  │  └─ reschedule (OR-Tools│    │  ChunkingService                    │     │
+│  │     full rebuild)       │    │  └─ RecursiveCharacterTextSplit     │     │
+│  │                         │    │                                     │     │
+│  │  RAGAgent               │    │  EmbeddingService                   │     │
+│  │  └─ vector search + LLM │    │  └─ all-MiniLM-L6-v2               │     │
+│  │                         │    │                                     │     │
+│  └─────────────────────────┘    │  VectorStore (ChromaDB)             │     │
+│                                 │  RetrievalService (RAG)             │     │
+│  ┌──── Core Layer ──────────┐   │  StudyScheduler (OR-Tools CP-SAT)   │     │
+│  │ LLMManager (Groq/Ollama) │   │                                     │     │
+│  │ ConversationMemory       │   └─────────────────────────────────────┘     │
+│  │ Prompt Templates         │                                               │
+│  └──────────────────────────┘                                               │
+└────────────────────────────────────────────────────────────────────────────┘
                                │
-┌──────────────────────────────▼──────────────────────────────────────┐
-│                         DATA LAYER                                   │
-│  ┌──────────────┐  ┌────────────────┐  ┌─────────────────────────┐  │
-│  │ ChromaDB     │  │ File System    │  │ In-Memory State         │  │
-│  │ (vectors,    │  │ (data/uploads/ │  │ (_active_plans,         │  │
-│  │  embeddings) │  │  PDF/TXT/PNG)  │  │  _conversation_states)  │  │
-│  └──────────────┘  └────────────────┘  └─────────────────────────┘  │
-└──────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────▼─────────────────────────────────────────────┐
+│                         DATA LAYER                                         │
+│  ┌──────────────┐  ┌────────────────┐  ┌───────────────────────────────┐   │
+│  │ ChromaDB     │  │ File System    │  │ In-Memory State               │   │
+│  │ (vectors,    │  │ (data/uploads/ │  │ (_active_plans,               │   │
+│  │  embeddings) │  │  PDF/TXT/PNG)  │  │  _conversation_states)        │   │
+│  └──────────────┘  └────────────────┘  └───────────────────────────────┘   │
+└────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -163,7 +176,19 @@ EduQuill addresses each problem with a specific technical solution:
 |------------|---------|-----------------|
 | **Google OR-Tools** | Latest | **Constraint Programming (CP-SAT)** solver — generates optimal study schedules respecting availability, school blocks, exam priorities, and break requirements. Also used for full schedule rebuilds on missed sessions |
 
-### Frontend Stack
+### Frontend Stack — Next.js (primary)
+
+| Technology | Version | Role in Project |
+|------------|---------|-----------------|
+| **Next.js** | 16.1 | React-based production frontend — App Router, server components |
+| **React** | 18 | Component-based UI (study plan page, dashboard, document manager, chat) |
+| **TypeScript** | 5 | Static typing for all frontend code |
+| **Bootstrap** | 5.3 | Responsive layout and component library (cards, buttons, modals) |
+| **SCSS** | — | Custom theming via `eduquill.scss` (dark/light mode support) |
+| **SWR** | — | Data fetching & caching for dashboard analytics |
+| **Vitest** | — | Unit testing framework |
+
+### Frontend Stack — Streamlit (legacy prototype)
 
 | Technology | Version | Role in Project |
 |------------|---------|-----------------|
@@ -557,16 +582,25 @@ EduQuill/
 │   │   ├── base_agent.py                # Abstract base class: async process()
 │   │   ├── study_plan_agent.py          # ★ Core: chapter extraction, schedule parsing,
 │   │   │                                #   plan generation, mark-session, reschedule
-│   │   └── rag_agent.py                 # RAG chatbot: vector search + LLM response
+│   │   ├── rag_agent.py                 # RAG chatbot: vector search + LLM response
+│   │   ├── quiz_agent.py                # Quiz generation agent
+│   │   ├── assessment_agent.py          # Knowledge assessment agent
+│   │   ├── recommendation_agent.py      # Study recommendations agent
+│   │   ├── translation_agent.py         # Multi-language translation agent
+│   │   └── voice_agent.py               # Voice assistant agent
 │   │
 │   ├── api/routes/                      # REST API endpoint definitions
 │   │   ├── study_plan.py                # /study-plan/* routes (generate, reschedule, etc.)
 │   │   ├── documents.py                 # /documents/upload, /documents/list
-│   │   └── chat.py                      # /chat RAG endpoint
+│   │   ├── chat.py                      # /chat RAG endpoint
+│   │   ├── auth.py                      # User authentication routes
+│   │   └── assessment.py                # Assessment endpoints
 │   │
 │   ├── core/                            # Infrastructure
 │   │   ├── llm_manager.py               # get_llm() factory → Groq or Ollama
 │   │   ├── memory.py                    # ConversationMemory for multi-turn chat
+│   │   ├── config.py                    # App configuration & settings
+│   │   ├── auth.py                      # Authentication logic
 │   │   └── prompts.py                   # System prompts (EDUQUILL_SYSTEM_PROMPT)
 │   │
 │   ├── services/                        # Business logic
@@ -575,21 +609,40 @@ EduQuill/
 │   │   ├── embeddings.py                # all-MiniLM-L6-v2 embeddings (@lru_cache)
 │   │   ├── vector_store.py              # ChromaDB CRUD operations
 │   │   ├── retrieval.py                 # RAG retrieval: vector search + context formatting
-│   │   └── scheduler.py                 # ★ OR-Tools CP-SAT study scheduler
+│   │   ├── scheduler.py                 # ★ OR-Tools CP-SAT study scheduler
+│   │   ├── audio_pipeline.py            # Voice audio processing pipeline
+│   │   ├── vad.py                       # Voice activity detection
+│   │   └── voice_utils.py               # Voice assistant utilities
 │   │
 │   ├── schemas/                         # Pydantic models (StudyPlan, StudySession, etc.)
-│   └── models/                          # Database models (planned)
+│   └── models/                          # Database models
 │
-├── frontend/
+├── frontendNext/                        # ★ Next.js 16 frontend (primary)
+│   ├── package.json                     # Node.js dependencies
+│   ├── tsconfig.json                    # TypeScript configuration
+│   ├── next.config.js                   # Next.js settings (API proxy, etc.)
+│   ├── vitest.config.ts                 # Vitest test configuration
+│   │
+│   └── src/
+│       ├── app/                         # Next.js App Router pages
+│       │   ├── study-plan/page.tsx       # ★ Study planner: chat + calendar + ✅/❌
+│       │   ├── dashboard/page.tsx        # Analytics: progress ring, subject bars, daily load
+│       │   ├── documents/page.tsx        # Document upload & management
+│       │   └── ...                      # Other routes (login, quiz, assessment, etc.)
+│       │
+│       ├── components/                  # Reusable React components
+│       ├── lib/
+│       │   └── apiClient.ts             # Typed API helpers (field mapping backend → frontend)
+│       └── helper/                      # Utility functions
+│
+├── frontend/                            # Streamlit frontend (legacy prototype)
 │   ├── app.py                           # Streamlit main entry point
 │   ├── requirements.txt                 # Frontend Python dependencies
 │   ├── pages/
-│   │   ├── 4a_enhanced_study_plan.py    # ★ Main study planner page:
-│   │   │                                #   multi-file upload, exam-chapter linking,
-│   │   │                                #   schedule OCR, calendar view, ✅/❌ buttons
+│   │   ├── 4a_enhanced_study_plan.py    # ★ Main study planner page
 │   │   ├── 1_chat.py                    # RAG chat interface
 │   │   ├── 7_documents.py               # Document management UI
-│   │   └── ...                          # Other pages (quiz, assessment, etc.)
+│   │   └── ...                          # Other pages (quiz, assessment, voice, etc.)
 │   ├── components/                      # Reusable Streamlit components
 │   └── utils/                           # API client, auth, formatting helpers
 │
@@ -597,6 +650,9 @@ EduQuill/
 │   ├── chroma/                          # ChromaDB persistent vector storage
 │   ├── uploads/                         # Uploaded documents (PDF/TXT/PNG)
 │   └── models/                          # Local model cache
+│
+├── tests/                               # Test suite
+│   └── test_voice_pipeline.py           # Voice pipeline tests
 │
 ├── docs/                                # Development guides
 ├── .vscode/tasks.json                   # VS Code tasks (run backend, run frontend)
@@ -633,7 +689,7 @@ source .venv/bin/activate
 # 3. Install backend dependencies
 pip install -r backend/requirements.txt
 
-# 4. Install frontend dependencies
+# 4. Install Streamlit frontend dependencies (optional — legacy UI)
 pip install -r frontend/requirements.txt
 
 # 5. Install PaddleOCR (schedule image extraction)
@@ -642,7 +698,12 @@ pip install paddlepaddle paddleocr
 # 6. Install OR-Tools (schedule optimization)
 pip install ortools
 
-# 7. Configure environment variables
+# 7. Install Next.js frontend dependencies
+cd frontendNext
+npm install
+cd ..
+
+# 8. Configure environment variables
 # Create .env file at project root:
 ```
 
@@ -658,8 +719,14 @@ LLM_PROVIDER=groq
 # Terminal 1 — Backend (FastAPI)
 uvicorn backend.main:app --reload
 # → Running on http://127.0.0.1:8000
+# → Swagger docs at http://127.0.0.1:8000/docs
 
-# Terminal 2 — Frontend (Streamlit)
+# Terminal 2 — Next.js frontend (recommended)
+cd frontendNext
+npm run dev
+# → Running on http://localhost:3000
+
+# Terminal 3 — Streamlit frontend (optional — legacy prototype)
 streamlit run frontend/app.py
 # → Running on http://localhost:8501
 ```
@@ -670,35 +737,44 @@ Or use VS Code tasks: `Ctrl+Shift+P` → "Run Task" → select "Run backend Fast
 
 ## Usage Workflow
 
+> The workflow below applies to **both** the Next.js and Streamlit frontends.
+
 ### 1. Upload Course Documents
-- Navigate to **📅 Study Planner** in the sidebar
-- Expand **📚 Upload Course Documents**
-- Drag & drop one or more PDFs/TXT files
-- Each file is processed: `upload → extract text → LLM extracts sections → display in sidebar`
-- Sections appear grouped under parent chapters with estimated time and difficulty stars
+- Navigate to **Study Planner** (Next.js) or **📅 Study Planner** (Streamlit)
+- Upload one or more PDFs/TXT files via the chat sidebar or file upload area
+- Each file is processed: `upload → extract text → LLM extracts sections`
+- Extracted chapters, sections, time estimates, and difficulty ratings appear in the sidebar
+- If AI extraction fails, the system falls back to raw topics from the upload
 
 ### 2. Upload School Timetable
-- Expand **🕐 Upload School Schedule**
 - Upload a PNG/JPG photo of your school timetable
-- PaddleOCR extracts text → LLM parses into structured blocked slots
+- PaddleOCR extracts text with **spatial table reconstruction** → LLM parses into structured blocked slots
 - Available study windows are computed automatically
 
 ### 3. Link Exams to Chapters
-- Expand **📝 Add Exams**
-- Enter subject name, exam date
-- Choose selection mode: **📖 Chapitres entiers** (select whole chapters) or **📄 Sections individuelles** (pick specific parts)
-- Select linked chapters/sections from the **multiselect dropdown** (auto-populated from uploads)
-- Exam details appear with linked chapter list
+- Enter subject name and exam date
+- Select linked chapters/sections (auto-populated from uploaded documents)
+- Exam priorities are calculated dynamically based on date proximity
 
 ### 4. Generate Plan
-- Tell the assistant your availability via chat, or use the "Quick Start" button
-- Click **🚀 Generate Optimized Schedule**
-- OR-Tools generates the optimal schedule → displayed as calendar cards
+- Tell the assistant your availability via the chat interface
+- The system generates an optimized schedule using OR-Tools CP-SAT
+- Plan is displayed as a **day-by-day calendar** with session cards showing:
+  - Subject & topic
+  - Time slot (start → end)
+  - 🎯 **Objectives** (what to study — always visible)
+  - 📖 Chapter content / notes
+  - Color-coded by subject
 
 ### 5. Track & Adapt
-- In the **📅 Schedule** tab, click ✅ (done) or ❌ (missed) on each session
-- On ❌: OR-Tools **automatically rebuilds** the entire future schedule
-- In the **📊 Analytics** tab: view completion rate, hours by subject, makeup count
+- Click ✅ (completed) or ❌ (missed) on each session
+- On ❌: the system **automatically reschedules** — OR-Tools rebuilds the entire future schedule with makeup sessions (🔄 badge)
+- A confirmation message appears in the chat: "🔄 Schedule reorganized…"
+
+### 6. Dashboard Analytics (Next.js)
+- Navigate to **Dashboard** at `/dashboard`
+- View: progress ring (completion %), subject distribution bars, daily study load chart
+- Data updates automatically via SWR caching
 
 ---
 
@@ -731,6 +807,57 @@ Or use VS Code tasks: `Ctrl+Shift+P` → "Run Task" → select "Run backend Fast
 | `POST` | `/api/v1/chat/` | RAG-powered Q&A over uploaded documents |
 
 Interactive API docs available at: **http://localhost:8000/docs** (Swagger UI)
+
+---
+
+## Screenshots
+
+> _Coming soon — screenshots of the Next.js study planner, dashboard analytics, and chat interface._
+
+---
+
+## Key Features & Recent Improvements
+
+### Plan Persistence Across Navigation
+
+When a study plan is generated, the Next.js frontend **automatically persists** it so it survives page navigation:
+
+- **localStorage caching** — `planId`, `planTitle`, `planSessions`, and `sessionStatuses` are saved to `localStorage` on every state change
+- **Backend-first reload** — when the user returns to the Study Plan page, the app calls `GET /plan/{id}` to fetch the latest data (including any server-side reschedules)
+- **Offline fallback** — if the backend is unreachable, the cached localStorage copy is used so the plan is never lost
+- Session statuses (`completed` / `missed`) are rebuilt from the fresh backend response, ensuring the UI always shows accurate progress
+
+### Live Dashboard Analytics
+
+The `/dashboard` page provides real-time analytics computed from the latest plan:
+
+| Metric | Description |
+|--------|-------------|
+| **Progress ring** | Completion percentage (completed / total study sessions) |
+| **Completed / Missed / Remaining** | Session counts with color-coded cards |
+| **Makeup sessions** | Count of auto-rescheduled sessions (🔄 badge) |
+| **Subject distribution** | Horizontal bar chart showing study hours per subject |
+| **Daily study load** | Bar chart of sessions per day |
+| **Total study hours** | Summed from session start/end times |
+
+The dashboard polls the backend every 30 seconds via **SWR** and updates automatically when sessions are marked completed or missed.
+
+### Adaptive Rescheduling (Missed Sessions)
+
+When a session is marked ❌ missed:
+
+1. The backend **rebuilds the entire future schedule** using OR-Tools CP-SAT
+2. Makeup sessions are created with boosted priority and 🔄 visual indicator
+3. The frontend **maps all backend fields** (`session_id` → `id`, `scheduled_date` → `date`, etc.) to prevent render crashes
+4. A chat message confirms: _"🔄 Schedule reorganized: X makeup + Y future sessions replanned"_
+
+### Always-Visible Study Objectives
+
+Each study session card displays:
+
+- 🎯 **What to study** — objectives listed directly (not hidden behind a `<details>` toggle)
+- 📖 **Chapter content / notes** — from the backend `notes` or `chapter_content` field
+- Color-coded subject, time slot, and makeup badge when applicable
 
 ---
 
