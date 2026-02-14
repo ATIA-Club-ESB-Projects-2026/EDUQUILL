@@ -96,10 +96,9 @@ class TranslationAgent(BaseAgent):
     """
 
     def __init__(self, llm_manager: Optional[LLMManager] = None):
-        super().__init__(
-            name="Translation Agent",
-            description="Handles multilingual queries and translations"
-        )
+        super().__init__()
+        self.name = "Translation Agent"
+        self.description = "Handles multilingual queries and translations"
         self.translation_service = TranslationService(cache_size=1000)
         self.llm_manager = llm_manager or LLMManager()
         logger.info("TranslationAgent initialized")
@@ -331,6 +330,10 @@ class TranslationAgent(BaseAgent):
                 'user_lang': str(user_lang) if user_lang else 'en',
                 'needs_translation': False
             }
+
+    async def process(self, input_data: Dict) -> Dict:
+        """Process input data (required by BaseAgent)."""
+        return await self.run(input_data)
 
     async def run(self, input_data: Dict) -> Dict:
         """Main run method."""

@@ -47,7 +47,7 @@ export default function TranslationPage() {
     refreshInterval: 10000,
   });
 
-  const isBackendHealthy = backendHealthy?.status === "healthy";
+  const isBackendHealthy = backendHealthy === true;
 
   const { data: languagesData } = useSWR("supported-languages", getSupportedLanguages);
 
@@ -63,7 +63,7 @@ export default function TranslationPage() {
   );
 
   useEffect(() => {
-    if (!modelOptions.some(model => model.value === (settings.chatModel || "llama3"))) {
+    if (!modelOptions.some(model => model.value === settings.chatModel)) {
       updateSettings({ chatModel: modelOptions[0]?.value });
     }
   }, [modelOptions, settings.chatModel, updateSettings]);
@@ -84,8 +84,8 @@ export default function TranslationPage() {
         session_id: settings.sessionId || generateSessionId(),
         user_lang: autoDetect ? undefined : selectedLang,
         k: settings.retrieveK || 3,
-        model: settings.chatModel || "llama3",
-        provider_type: settings.chatProvider || "ollama",
+        model: settings.chatModel || "llama-3.3-70b-versatile",
+        provider_type: settings.chatProvider || "groq",
         api_key: settings.chatProvider === "groq" ? apiKey : undefined,
       });
 
@@ -166,7 +166,7 @@ export default function TranslationPage() {
               <select
                 id="provider-select"
                 className="eduquill-form-control"
-                value={settings.chatProvider || "ollama"}
+                value={settings.chatProvider}
                 onChange={(event) =>
                   updateSettings({
                     chatProvider: event.target.value as "ollama" | "groq",
@@ -184,7 +184,7 @@ export default function TranslationPage() {
               <select
                 id="model-select"
                 className="eduquill-form-control"
-                value={settings.chatModel || "llama3"}
+                value={settings.chatModel}
                 onChange={(event) => updateSettings({ chatModel: event.target.value })}
               >
                 {modelOptions.map((model) => (
