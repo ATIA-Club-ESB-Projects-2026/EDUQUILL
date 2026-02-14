@@ -1,7 +1,7 @@
 {
     "tts_provider": "gTTS (Basic)",
     "chat_provider": "groq",
-    "chat_model": "llama-3.3-70b-versatile",
+    "chat_model": "llama-3.1-8b-instant",
     "retrieve_k": 3,
     "voice_mode": "Browser (Standard)"
 }
