@@ -4,9 +4,14 @@ Chat Schemas.
 Pydantic models for chat-related data validation.
 """
 
+import os
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
 from datetime import datetime
+
+_DEFAULT_PROVIDER = os.getenv("LLM_PROVIDER", "groq")
+_DEFAULT_MODEL = os.getenv("CHAT_MODEL", "llama-3.1-8b-instant")
+_DEFAULT_API_KEY = os.getenv("GROQ_API_KEY") or None
 
 
 class ChatRequest(BaseModel):
@@ -14,9 +19,9 @@ class ChatRequest(BaseModel):
     query: str = Field(..., description="User's question or message")
     session_id: Optional[str] = Field(None, description="Session ID for conversation memory")
     k: int = Field(default=5, description="Number of documents to retrieve")
-    model: str = Field(default="llama3", description="LLM model name")
-    provider_type: Literal["ollama", "groq"] = Field(default="ollama", description="LLM provider")
-    api_key: Optional[str] = Field(None, description="API key for cloud providers")
+    model: str = Field(default=_DEFAULT_MODEL, description="LLM model name")
+    provider_type: Literal["ollama", "groq"] = Field(default=_DEFAULT_PROVIDER, description="LLM provider")
+    api_key: Optional[str] = Field(default=_DEFAULT_API_KEY, description="API key for cloud providers")
     include_sources: bool = Field(default=True, description="Whether to include source citations")
 
 

@@ -40,12 +40,15 @@ class VoiceAgent(BaseAgent):
         """
         Initialize voice agent.
         """
-        super().__init__(name="Voice Agent", description="Voice Orchestrator")
+        super().__init__()
+        self.name = "Voice Agent"
+        self.description = "Voice Orchestrator"
         self.rag_agent = rag_agent or RAGAgent()
 
-    async def run(self, input_data: Dict) -> Dict:
+    async def process(self, input_data: dict) -> dict:
         """
-        Run the voice agent wrapper for BaseAgent interface.
+        Process input — required by BaseAgent abstract interface.
+        Delegates to converse().
         """
         return await self.converse(
             audio_path=input_data.get("audio_path"),
@@ -53,6 +56,12 @@ class VoiceAgent(BaseAgent):
             tts_provider=input_data.get("tts_provider", "elevenlabs"),
             voice_id=input_data.get("voice_id", "Elli")
         )
+
+    async def run(self, input_data: Dict) -> Dict:
+        """
+        Run the voice agent wrapper — alias for process().
+        """
+        return await self.process(input_data)
         
     async def converse(
         self, 

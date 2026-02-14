@@ -443,7 +443,8 @@ export default function StudyPlanPage() {
       });
 
       if (resp.success && resp.sessions) {
-        setPlanSessions(resp.sessions);
+        const rawSessions = Array.isArray(resp.sessions) ? resp.sessions : [];
+        setPlanSessions(rawSessions.map(mapRawSession));
         setPlanId(resp.plan_id ?? null);
         setPlanTitle(resp.title ?? "Study Plan");
         setSessionStatuses({});

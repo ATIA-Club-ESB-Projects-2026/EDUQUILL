@@ -185,8 +185,14 @@ class StudyScheduler:
         
         for day, time_ranges in self.availability.items():
             day_lower = day.lower()
-            day_lower = day.lower()
             slots[day_lower] = []
+            # Guard: time_ranges must be an iterable list of strings
+            if time_ranges is None:
+                continue
+            if isinstance(time_ranges, str):
+                time_ranges = [time_ranges]
+            if not isinstance(time_ranges, (list, tuple)):
+                continue
             for time_range in time_ranges:
                 try:
                     # Parse "8:00-11:00" or "8:00 PM - 11:00 PM" format
@@ -236,6 +242,8 @@ class StudyScheduler:
     
     def _calculate_priorities(self):
         """Calculate chapter priorities based on exam dates and linked chapters."""
+        if not self.exams:
+            return
         for exam in self.exams:
             days_until_exam = (exam.date - self.start_date).days
             
@@ -245,7 +253,8 @@ class StudyScheduler:
                 is_linked = False
                 chapter_name_lower = chapter.name.lower()
                 
-                for exam_ch in exam.chapters:
+                exam_chs = exam.chapters if exam.chapters else []
+                for exam_ch in exam_chs:
                     exam_ch_lower = str(exam_ch).lower()
                     if (chapter.id == exam_ch 
                         or chapter.name == exam_ch
@@ -480,7 +489,11 @@ def create_schedule_from_input(
     """
     # Convert topics to Chapter objects
     chapters = []
+    if topics is None:
+        topics = []
     for i, topic in enumerate(topics):
+        if not isinstance(topic, dict):
+            continue
         chapters.append(Chapter(
             id=f"ch_{i}",
             name=topic.get("name", f"Topic {i+1}"),
@@ -492,31 +505,33 @@ def create_schedule_from_input(
     
     # Convert exams to ExamInfo objects
     exam_objects = []
-    if exams:
+    if exams and isinstance(exams, (list, tuple)):
         for exam in exams:
+            if not isinstance(exam, dict):
+                continue
             exam_date = exam.get("date")
             if isinstance(exam_date, str):
                 exam_date = datetime.strptime(exam_date, "%Y-%m-%d").date()
             # Null-safety for chapters
-            chapters = exam.get("chapters")
-            if chapters is None:
-                chapters = []
+            exam_chapters = exam.get("chapters")
+            if exam_chapters is None:
+                exam_chapters = []
             # Convert chapters to list of strings if needed
-            if isinstance(chapters, list):
+            if isinstance(exam_chapters, list):
                 # If chapters is a list of dicts with 'name', extract names
-                if chapters and all(isinstance(ch, dict) for ch in chapters):
-                    chapters = [ch.get("name", str(ch)) for ch in chapters]
+                if exam_chapters and all(isinstance(ch, dict) for ch in exam_chapters):
+                    exam_chapters = [ch.get("name", str(ch)) for ch in exam_chapters]
                 # If chapters is a list of strings, keep as is
-                elif chapters and all(isinstance(ch, str) for ch in chapters):
+                elif exam_chapters and all(isinstance(ch, str) for ch in exam_chapters):
                     pass
                 else:
-                    chapters = []
+                    exam_chapters = []
             else:
-                chapters = []
+                exam_chapters = []
             exam_objects.append(ExamInfo(
                 subject=exam.get("subject", "Unknown"),
                 date=exam_date,
-                chapters=chapters
+                chapters=exam_chapters
             ))
     
     # Convert school schedule

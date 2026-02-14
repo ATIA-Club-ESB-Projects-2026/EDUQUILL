@@ -884,6 +884,18 @@ Each session will have specific chapter content assigned. If you miss a session,
                 "plan": None
             }
         
+        # Ensure all topics are valid dicts with required fields
+        sanitized_topics = []
+        for t in topics:
+            if isinstance(t, dict) and t.get("name"):
+                t.setdefault("subject", "General")
+                t.setdefault("hours", 2.0)
+                t.setdefault("difficulty", 3)
+                sanitized_topics.append(t)
+            elif isinstance(t, str) and t.strip():
+                sanitized_topics.append({"name": t.strip(), "subject": "General", "hours": 2.0, "difficulty": 3})
+        topics = sanitized_topics if sanitized_topics else topics
+        
         # Get dates
         target_date = state.get("target_date") or input_data.get("target_date")
         if isinstance(target_date, str):
@@ -910,8 +922,32 @@ Each session will have specific chapter content assigned. If you miss a session,
         # Handle "daily" availability
         if "daily" in availability:
             daily_slots = availability["daily"]
+            if isinstance(daily_slots, str):
+                daily_slots = [daily_slots]
             availability = {d: daily_slots for d in
                           ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}
+        
+        # Normalize availability: keep only valid day-name keys and ensure list values
+        valid_days = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+        normalized_availability = {}
+        for k, v in availability.items():
+            k_lower = k.lower()
+            if k_lower in valid_days:
+                if v is None:
+                    continue
+                if isinstance(v, str):
+                    v = [v]
+                if isinstance(v, (list, tuple)):
+                    normalized_availability[k_lower] = list(v)
+        availability = normalized_availability if normalized_availability else {
+            "monday": ["18:00-21:00"],
+            "tuesday": ["18:00-21:00"],
+            "wednesday": ["18:00-21:00"],
+            "thursday": ["18:00-21:00"],
+            "friday": ["18:00-21:00"],
+            "saturday": ["10:00-12:00", "14:00-18:00"],
+            "sunday": ["14:00-18:00"]
+        }
         
         exams = state.get("exams", []) or input_data.get("exams", [])
         school_schedule = state.get("school_schedule") or input_data.get("school_schedule")
@@ -930,8 +966,12 @@ Each session will have specific chapter content assigned. If you miss a session,
                     school_schedule=school_schedule
                 )
                 
+                # Guard: ensure scheduled_sessions is iterable
+                if scheduled_sessions is None:
+                    scheduled_sessions = []
+                
                 # Retrieve document content for each chapter to enrich sessions
-                doc_ids = state.get("doc_ids", [])
+                doc_ids = state.get("doc_ids", []) or []
                 primary_doc_id = doc_ids[0] if doc_ids else None
                 
                 sessions = []
@@ -941,11 +981,11 @@ Each session will have specific chapter content assigned. If you miss a session,
                     
                     # Build objectives from chapter details
                     objectives = []
-                    key_concepts = ch_info.get("key_concepts", [])
-                    summary = ch_info.get("summary", "")
+                    key_concepts = ch_info.get("key_concepts") or []
+                    summary = ch_info.get("summary") or ""
                     
-                    if key_concepts:
-                        objectives.append(f"Key concepts: {', '.join(key_concepts)}")
+                    if key_concepts and isinstance(key_concepts, (list, tuple)):
+                        objectives.append(f"Key concepts: {', '.join(str(c) for c in key_concepts)}")
                     if summary:
                         objectives.append(f"Focus: {summary}")
                     if s.get("notes"):
@@ -1010,9 +1050,12 @@ Each session will have specific chapter content assigned. If you miss a session,
                 plan_dict["_doc_ids"] = doc_ids
                 self._active_plans[plan_id] = plan_dict
                 
+                plan_data = plan.model_dump()
                 return {
                     "success": True,
-                    "plan": plan.model_dump(),
+                    "plan": plan_data,
+                    "sessions": plan_data.get("sessions", []),
+                    "title": plan_data.get("title", "Personalized Study Plan"),
                     "message": f"Generated {len(sessions)} study sessions with chapter content assigned",
                     "sessions_count": len(sessions),
                     "plan_id": plan_id
@@ -1215,9 +1258,9 @@ Each session will have specific chapter content assigned. If you miss a session,
         else:
             end_date = today + timedelta(days=14)
         
-        availability = plan_data.get("_availability", {})
+        availability = plan_data.get("_availability", {}) or {}
         session_duration = plan_data.get("_session_duration", 60)
-        exams = plan_data.get("_exams", [])
+        exams = plan_data.get("_exams", []) or []
         school_schedule = plan_data.get("_school_schedule")
         
         if not availability:
@@ -1228,8 +1271,15 @@ Each session will have specific chapter content assigned. If you miss a session,
         
         if "daily" in availability:
             daily_slots = availability["daily"]
+            if isinstance(daily_slots, str):
+                daily_slots = [daily_slots]
             availability = {d: daily_slots for d in
                           ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]}
+        
+        # Normalize: keep only valid day keys with list values
+        valid_days = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+        availability = {k: (v if isinstance(v, list) else [v] if isinstance(v, str) else [])
+                       for k, v in availability.items() if k.lower() in valid_days and v is not None}
         
         # ── 5.  Rebuild schedule with OR-Tools ─────────────────
         if HAS_ORTOOLS:

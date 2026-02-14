@@ -36,7 +36,7 @@ except Exception:
     pass
 
 OLLAMA_URL = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434"
-EMBED_PROVIDER = os.getenv("EMBED_PROVIDER", "ollama").lower()
+# Note: EMBED_PROVIDER is set below (after more config) with default "huggingface"
 EMBED_FALLBACK_PROVIDER = os.getenv("EMBED_FALLBACK_PROVIDER", "").lower()
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 EMBED_DEVICE = os.getenv("EMBED_DEVICE") or None
@@ -269,10 +269,11 @@ def _get_hf_embedder():
                     device = "cpu"
             _resolved_embed_device = device
         from sentence_transformers import SentenceTransformer
-        _hf_embedder = SentenceTransformer(EMBED_MODEL, device=_resolved_embed_device)
+        _model_name = HF_EMBED_MODEL if EMBED_PROVIDER in {"hf", "huggingface", "sentence-transformers", "sentence_transformers", "st"} else EMBED_MODEL
+        _hf_embedder = SentenceTransformer(_model_name, device=_resolved_embed_device)
         logger.info(
             "Embedding backend initialized: provider=sentence-transformers model=%s device=%s",
-            EMBED_MODEL,
+            _model_name,
             _resolved_embed_device,
         )
         return _hf_embedder
@@ -293,16 +294,8 @@ _hf_embedding_model = None
 _hf_lock = threading.Lock()
 
 
-def _get_hf_embedder():
-    """Lazy-load HuggingFace sentence-transformers embedder (runs on CPU)."""
-    global _hf_embedding_model
-    if _hf_embedding_model is None:
-        with _hf_lock:
-            if _hf_embedding_model is None:
-                from backend.services.embeddings import EmbeddingService
-                _hf_embedding_model = EmbeddingService(model_name=HF_EMBED_MODEL)
-                logger.info("HuggingFace embedding model loaded: %s", HF_EMBED_MODEL)
-    return _hf_embedding_model
+# NOTE: _get_hf_embedder is defined above (uses SentenceTransformer directly).
+# The EmbeddingService wrapper is used elsewhere but not needed here.
 
 
 
@@ -507,13 +500,13 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
     if not texts:
         return []
 
-    if EMBED_PROVIDER in {"hf", "sentence-transformers", "sentence_transformers", "st"}:
+    if EMBED_PROVIDER in {"hf", "huggingface", "sentence-transformers", "sentence_transformers", "st"}:
         return _embed_texts_hf(texts)
 
     try:
         return _embed_texts_ollama(texts)
     except RuntimeError as e:
-        if EMBED_FALLBACK_PROVIDER in {"hf", "sentence-transformers", "sentence_transformers", "st"}:
+        if EMBED_FALLBACK_PROVIDER in {"hf", "huggingface", "sentence-transformers", "sentence_transformers", "st"}:
             logger.warning("Falling back to %s embeddings: %s", EMBED_FALLBACK_PROVIDER, e)
             return _embed_texts_hf(texts)
         raise

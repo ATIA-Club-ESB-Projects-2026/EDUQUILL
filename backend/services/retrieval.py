@@ -4,18 +4,23 @@ Retrieval helpers (low-latency).
 Thin wrappers around rag_fast for compatibility with existing routes.
 """
 
+import os
 from typing import Dict, Optional, Tuple
 
 from backend.services.rag_fast import query_rag, stream_answer
+
+_DEFAULT_PROVIDER = os.getenv("LLM_PROVIDER", "groq")
+_DEFAULT_MODEL = os.getenv("CHAT_MODEL", "llama-3.1-8b-instant")
+_DEFAULT_API_KEY = os.getenv("GROQ_API_KEY") or None
 
 
 async def rag_answer(
     query: str,
     k: int = 6,
     session_id: Optional[str] = None,
-    model: str = "mistral:7b-instruct-q4_K_M",
-    provider_type: str = "ollama",
-    api_key: Optional[str] = None
+    model: str = _DEFAULT_MODEL,
+    provider_type: str = _DEFAULT_PROVIDER,
+    api_key: Optional[str] = _DEFAULT_API_KEY
 ) -> Tuple[str, Dict]:
     """
     Perform RAG query - retrieve documents and generate answer.

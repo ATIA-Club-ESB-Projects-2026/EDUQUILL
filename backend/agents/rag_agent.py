@@ -19,11 +19,15 @@ class RAGAgent(BaseAgent):
     def __init__(self):
         """
         Initialize RAG agent.
-        
-        Args:
         """
-        super().__init__(name="RAG Agent", description="RAG-based Q&A agent")
+        super().__init__()
+        self.name = "RAG Agent"
+        self.description = "RAG-based Q&A agent"
     
+    async def process(self, input_data: dict) -> dict:
+        """Implement BaseAgent abstract method — delegates to run()."""
+        return await self.run(input_data)
+
     async def run(self, input_data: Dict) -> Dict:
         """
         Process query with RAG.
