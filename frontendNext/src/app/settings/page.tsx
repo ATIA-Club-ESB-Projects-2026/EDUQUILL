@@ -56,8 +56,8 @@ export default function SettingsPage() {
             onChange={(event) => updateSettings({ chatModel: event.target.value })}
           >
             {modelOptions.map((model) => (
-              <option key={model} value={model}>
-                {model}
+              <option key={model.value} value={model.value}>
+                {model.label}
               </option>
             ))}
           </select>

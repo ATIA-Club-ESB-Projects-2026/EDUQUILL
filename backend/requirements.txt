@@ -82,3 +82,9 @@ elevenlabs>=0.2.26
 transformers
 torch
 torchaudio
+
+# Translation Dependencies
+langdetect>=1.0.9
+langid>=1.1.6
+sentencepiece>=0.1.99
+sacremoses>=0.0.53

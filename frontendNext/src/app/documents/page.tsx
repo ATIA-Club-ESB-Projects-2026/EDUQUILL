@@ -18,6 +18,8 @@ export default function DocumentsPage() {
     refreshInterval: 10000,
   });
 
+  const isBackendHealthy = backendHealthy?.status === "healthy";
+
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -67,9 +69,9 @@ export default function DocumentsPage() {
         </div>
         <div className="eduquill-action-row">
           <div
-            className={`eduquill-pill ${backendHealthy ? "success" : backendHealthy === false ? "error" : ""}`}
+            className={`eduquill-pill ${isBackendHealthy ? "success" : isBackendHealthy === false ? "error" : ""}`}
           >
-            {backendHealthy ? "● Connected" : backendHealthy === false ? "● Offline" : "Checking..."}
+            {isBackendHealthy ? "● Connected" : isBackendHealthy === false ? "● Offline" : "Checking..."}
           </div>
         </div>
       </div>

@@ -68,12 +68,13 @@ const HeaderOne = () => {
     {
       label: "AI Tools",
       links: [
-        { href: "/chat", label: "Chat" },
-        { href: "/documents", label: "Documents" },
-        { href: "/voice", label: "Voice Assistant" },
-        { href: "/hands-free", label: "Hands-Free Usage" },
-        { href: "/settings", label: "Settings" },
-        { href: "/login", label: "Login" },
+        { href: "/chat", label: "💬 AI Tutor Chat" },
+        { href: "/translation", label: "🌐 Multilingual Chat" },
+        { href: "/voice", label: "🎤 Voice Assistant" },
+        { href: "/documents", label: "📄 Documents" },
+        { href: "/hands-free", label: "🙌 Hands-Free Usage" },
+        { href: "/settings", label: "⚙️ Settings" },
+        { href: "/login", label: "🔑 Login" },
       ],
     },
     {

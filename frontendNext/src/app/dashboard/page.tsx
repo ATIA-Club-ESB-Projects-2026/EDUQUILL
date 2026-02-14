@@ -44,8 +44,8 @@ const SUBJECT_COLORS = [
 ];
 
 export default function DashboardPage() {
-  const { data: backendHealthy } = useSWR("health-dash", healthCheck, {
-    refreshInterval: 15000,
+  const { data: backendHealthy } = useSWR("health-check", healthCheck, {
+    refreshInterval: 30000,
   });
   const { data: docsData } = useSWR("docs-dash", listDocuments);
   const { data: plansData } = useSWR("plans-dash", studyPlanList, {

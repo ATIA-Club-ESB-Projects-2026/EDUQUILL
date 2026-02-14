@@ -28,6 +28,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
     refreshInterval: 15000,
   });
 
+  const isBackendHealthy = backendHealthy?.status === "healthy";
+
   return (
     <div className="eduquill-shell">
       {/* Mobile overlay */}
@@ -82,22 +84,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <div className="eduquill-sidebar-footer">
           <div
             className={`eduquill-pill ${
-              backendHealthy ? "success" : backendHealthy === false ? "error" : ""
+              isBackendHealthy ? "success" : isBackendHealthy === false ? "error" : ""
             }`}
           >
             <span
               className="eduquill-status-dot"
               style={{
-                background: backendHealthy
+                background: isBackendHealthy
                   ? "#22c55e"
-                  : backendHealthy === false
+                  : isBackendHealthy === false
                   ? "#ef4444"
                   : "#9ca3af",
               }}
             />
-            {backendHealthy
+            {isBackendHealthy
               ? "Backend Online"
-              : backendHealthy === false
+              : isBackendHealthy === false
               ? "Backend Offline"
               : "Checking..."}
           </div>

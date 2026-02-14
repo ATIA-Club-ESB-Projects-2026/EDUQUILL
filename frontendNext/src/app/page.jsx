@@ -70,6 +70,14 @@ const FEATURES = [
     href: "/voice",
     status: "live",
   },
+  {
+    icon: "🌍",
+    title: "Translation Assistant",
+    description:
+      "Translate course materials and chat conversations into multiple languages for better accessibility.",
+    href: "/translation",
+    status: "live",
+  },
 ];
 
 const STAKEHOLDERS = [

@@ -7,13 +7,17 @@ includes all routers, and configures CORS settings.
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+import traceback
+import logging
 
-from backend.api.routes import chat, documents, study_plan
-
-try:
-    from backend.api.routes import voice
-except ImportError:
-    voice = None
+from backend.api.routes import (
+    chat_router,
+    documents_router,
+    voice_router,
+    translation_router,
+)
+from backend.api.routes import study_plan
 
 from backend.services.rag_fast import init_rag
 
@@ -22,7 +26,11 @@ try:
 except ImportError:
     warmup_ollama = None
 
-# Load .env if available (keep optional to avoid hard dependency).
+# Configuration du logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Load .env if available
 try:
     from dotenv import load_dotenv
     load_dotenv(override=True)
@@ -48,18 +56,16 @@ app.add_middleware(
 )
 
 # Include routers
-app.include_router(chat.router, prefix="/api/v1", tags=["chat"])
-app.include_router(documents.router, prefix="/api/v1", tags=["documents"])
+app.include_router(chat_router, prefix="/api/v1", tags=["chat"])
+app.include_router(documents_router, prefix="/api/v1", tags=["documents"])
+app.include_router(voice_router, prefix="/api/v1", tags=["voice"])
+app.include_router(translation_router, prefix="/api/v1", tags=["translation"])
 app.include_router(study_plan.router, prefix="/api/v1", tags=["study-plan"])
-if voice:
-    app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
 
-# Initialize RAG components once at startup
 # Initialize RAG components once at startup
 init_rag()
 if warmup_ollama:
     warmup_ollama()
-
 
 @app.get("/")
 async def root():
@@ -70,14 +76,11 @@ async def root():
         "version": "1.0.0"
     }
 
-
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
     return {"status": "healthy"}
 
-
-# Run with: uvicorn backend.main:app --reload --port 8000
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
