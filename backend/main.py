@@ -15,15 +15,17 @@ try:
 except ImportError:
     voice = None
 
+from backend.services.rag_fast import init_rag
+
 try:
-    from backend.services.rag_fast import init_rag
+    from backend.services.rag_fast import warmup_ollama
 except ImportError:
-    init_rag = None
+    warmup_ollama = None
 
 # Load .env if available (keep optional to avoid hard dependency).
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(override=True)
 except Exception:
     pass
 
@@ -53,8 +55,10 @@ if voice:
     app.include_router(voice.router, prefix="/api/v1", tags=["voice"])
 
 # Initialize RAG components once at startup
-if init_rag:
-    init_rag()
+# Initialize RAG components once at startup
+init_rag()
+if warmup_ollama:
+    warmup_ollama()
 
 
 @app.get("/")
