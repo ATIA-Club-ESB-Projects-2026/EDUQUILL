@@ -57,10 +57,20 @@ export default function DocumentsPage() {
 
   return (
     <TemplateShell title="Documents">
-      <div className="eduquill-card" style={{ marginBottom: "18px" }}>
-        <div className="eduquill-section-title">Document Management</div>
-        <div className="eduquill-muted">
-          Upload and manage PDF documents for the knowledge base.
+      <div className="eduquill-page-header">
+        <div className="eduquill-page-header-info">
+          <h1 className="eduquill-page-title">📄 Document Manager</h1>
+          <p className="eduquill-muted">
+            Upload and manage PDF course materials. Documents are chunked, embedded, and
+            indexed into the AI knowledge base for RAG-powered Q&A.
+          </p>
+        </div>
+        <div className="eduquill-action-row">
+          <div
+            className={`eduquill-pill ${backendHealthy ? "success" : backendHealthy === false ? "error" : ""}`}
+          >
+            {backendHealthy ? "● Connected" : backendHealthy === false ? "● Offline" : "Checking..."}
+          </div>
         </div>
       </div>
 

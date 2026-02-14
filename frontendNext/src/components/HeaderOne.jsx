@@ -66,7 +66,7 @@ const HeaderOne = () => {
   const menuItems = [
     { href: "/", label: "Home" },
     {
-      label: "EduQuill",
+      label: "AI Tools",
       links: [
         { href: "/chat", label: "Chat" },
         { href: "/documents", label: "Documents" },
@@ -77,54 +77,21 @@ const HeaderOne = () => {
       ],
     },
     {
-      label: "Courses",
+      label: "Assessment",
       links: [
-        { href: "/course", label: "Course Grid View" },
-        { href: "/course-list-view", label: "Course List View" },
-        { href: "/course-details", label: "Course Details" },
-        { href: "/lesson-details", label: "Lesson Details" },
+        { href: "/quiz", label: "📝 Quiz Generator" },
+        { href: "/assessment", label: "✅ Auto-Grader" },
       ],
     },
     {
-      label: "Pages",
+      label: "Learning",
       links: [
-        { href: "/about", label: "About" },
-        { href: "/about-two", label: "About Two" },
-        { href: "/about-three", label: "About Three" },
-        { href: "/about-four", label: "About Four" },
-        { href: "/product", label: "Product" },
-        { href: "/product-details", label: "Product Details" },
-        { href: "/cart", label: "Cart" },
-        { href: "/checkout", label: "Checkout" },
-        { href: "/pricing-plan", label: "Pricing Plan" },
-        { href: "/instructor", label: "Instructor" },
-        { href: "/instructor-two", label: "Instructor Two" },
-        { href: "/instructor-details", label: "Instructor Details" },
-        { href: "/tutor", label: "Premium Tutors" },
-        { href: "/tutor-details", label: "Premium Tutors Details" },
-        { href: "/faq", label: "FAQ" },
-        { href: "/tuition-jobs", label: "Tuition Jobs" },
-        { href: "/events", label: "Events" },
-        { href: "/event-details", label: "Event Details" },
-        { href: "/apply-admission", label: "Apply Admission" },
-        { href: "/gallery", label: "Gallery" },
-        { href: "/privacy-policy", label: "Privacy Policy" },
-        { href: "/favorite-course", label: "Favorite Course" },
-        { href: "/find-tutors", label: "Find Best Tutors" },
-        { href: "/book-online-class", label: "Book Online Class" },
+        { href: "/dashboard", label: "📊 Dashboard" },
+        { href: "/study-plan", label: "📚 Study Plan" },
+        { href: "/recommendations", label: "🌐 Recommendations" },
       ],
     },
-
-    {
-      label: "Blog",
-      links: [
-        { href: "/blog", label: "Blog Grid" },
-        { href: "/blog-list", label: "Blog List" },
-        { href: "/blog-classic", label: "Blog Classic" },
-        { href: "/blog-details", label: "Blog Details" },
-      ],
-    },
-    { href: "/contact", label: "Contact" },
+    { href: "/settings", label: "Settings" },
   ];
 
   return (
@@ -150,19 +117,16 @@ const HeaderOne = () => {
                   <select
                     className='js-example-basic-single border-0'
                     name='state'
-                    defaultValue='categories'
+                    defaultValue='modules'
                   >
-                    <option value={"Categories"}>Categories</option>
-                    <option value={"Design"}>Design</option>
-                    <option value={"Development"}>Development</option>
-                    <option value={"Architecture"}>Architecture</option>
-                    <option value={"Life Style"}>Life Style</option>
-                    <option value={"Data Science"}>Data Science</option>
-                    <option value={"Marketing"}>Marketing</option>
-                    <option value={"Music"}>Music</option>
-                    <option value={"Typography"}>Typography</option>
-                    <option value={"Finance"}>Finance</option>
-                    <option value={"Motivation"}>Motivation</option>
+                    <option value={"Modules"}>Modules</option>
+                    <option value={"AI Chat"}>AI Chat</option>
+                    <option value={"Voice"}>Voice Assistant</option>
+                    <option value={"Documents"}>Documents</option>
+                    <option value={"Quiz"}>Quiz Generator</option>
+                    <option value={"Grader"}>Auto-Grader</option>
+                    <option value={"Dashboard"}>Dashboard</option>
+                    <option value={"Study Plan"}>Study Plan</option>
                   </select>
                 </div>
               </div>
@@ -313,17 +277,14 @@ const HeaderOne = () => {
                   className='js-example-basic-single border-0'
                   name='state'
                 >
-                  <option value={"Categories"}>Categories</option>
-                  <option value={"Design"}>Design</option>
-                  <option value={"Development"}>Development</option>
-                  <option value={"Architecture"}>Architecture</option>
-                  <option value={"Life Style"}>Life Style</option>
-                  <option value={"Data Science"}>Data Science</option>
-                  <option value={"Marketing"}>Marketing</option>
-                  <option value={"Music"}>Music</option>
-                  <option value={"Typography"}>Typography</option>
-                  <option value={"Finance"}>Finance</option>
-                  <option value={"Motivation"}>Motivation</option>
+                  <option value={"Modules"}>Modules</option>
+                  <option value={"AI Chat"}>AI Chat</option>
+                  <option value={"Voice"}>Voice Assistant</option>
+                  <option value={"Documents"}>Documents</option>
+                  <option value={"Quiz"}>Quiz Generator</option>
+                  <option value={"Grader"}>Auto-Grader</option>
+                  <option value={"Dashboard"}>Dashboard</option>
+                  <option value={"Study Plan"}>Study Plan</option>
                 </select>
               </div>
             </div>

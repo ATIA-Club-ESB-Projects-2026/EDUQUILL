@@ -25,8 +25,8 @@ const FooterOne = () => {
                   </Link>
                 </div>
                 <p className='my-32'>
-                  EduAll exceeded all my expectations! The instructors were not
-                  only experts
+                  EduQuill Lite — AI-Powered Tutoring &amp; Assessment
+                  Assistant for Inclusive, Smart Classrooms.
                 </p>
                 <ul className='social-list flex-align gap-24'>
                   <li className='social-list__item'>
@@ -67,46 +67,46 @@ const FooterOne = () => {
             </div>
             <div className='col' data-aos='fade-up' data-aos-duration={400}>
               <div className='footer-item'>
-                <h4 className='footer-item__title mb-32'>Navigation</h4>
+                <h4 className='footer-item__title mb-32'>AI Tools</h4>
                 <ul className='footer-menu'>
                   <li className='mb-16'>
                     <Link
-                      href='/about'
+                      href='/chat'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      About us
+                      AI Tutor Chat
                     </Link>
                   </li>
                   <li className='mb-16'>
                     <Link
-                      href='/courses'
+                      href='/voice'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Courses
+                      Voice Assistant
                     </Link>
                   </li>
                   <li className='mb-16'>
                     <Link
-                      href='/instructor'
+                      href='/documents'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Instructor
+                      Documents
                     </Link>
                   </li>
                   <li className='mb-16'>
                     <Link
-                      href='/faq'
+                      href='/quiz'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      FAQs
+                      Quiz Generator
                     </Link>
                   </li>
                   <li className='mb-0'>
                     <Link
-                      href='/blog'
+                      href='/assessment'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Blogs
+                      Auto-Grader
                     </Link>
                   </li>
                 </ul>
@@ -114,46 +114,46 @@ const FooterOne = () => {
             </div>
             <div className='col' data-aos='fade-up' data-aos-duration={600}>
               <div className='footer-item'>
-                <h4 className='footer-item__title mb-32'>Category</h4>
+                <h4 className='footer-item__title mb-32'>Learning</h4>
                 <ul className='footer-menu'>
                   <li className='mb-16'>
                     <Link
-                      href='/courses'
+                      href='/dashboard'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      UI/UX Design
+                      Dashboard
                     </Link>
                   </li>
                   <li className='mb-16'>
                     <Link
-                      href='/courses'
+                      href='/study-plan'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Web Development
+                      Study Plan
                     </Link>
                   </li>
                   <li className='mb-16'>
                     <Link
-                      href='/courses'
+                      href='/recommendations'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Python Development
+                      Recommendations
                     </Link>
                   </li>
                   <li className='mb-16'>
                     <Link
-                      href='/courses'
+                      href='/settings'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Digital Marketing
+                      Settings
                     </Link>
                   </li>
-                  <li className='mb-16'>
+                  <li className='mb-0'>
                     <Link
-                      href='/courses'
+                      href='/login'
                       className='text-neutral-500 hover-text-main-600 hover-text-decoration-underline'
                     >
-                      Graphic Design
+                      Login
                     </Link>
                   </li>
                 </ul>
@@ -247,7 +247,7 @@ const FooterOne = () => {
             <div className='bottom-footer__inner flex-between gap-3 flex-wrap'>
               <p className='bottom-footer__text'>
                 {" "}
-                Copyright © 2025 <span className='fw-semibold'>EduAll</span>
+                Copyright © 2025 <span className='fw-semibold'>EduQuill Lite</span>
                 All Rights Reserved.
               </p>
               <div className='footer-links'>

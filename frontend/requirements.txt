@@ -1,33 +1,28 @@
 # Frontend Python Dependencies
 
 # Streamlit
-streamlit==1.29.0
+streamlit>=1.29.0
 
 # API Client
-requests==2.31.0
-httpx==0.25.2
+requests>=2.31.0
+httpx>=0.27.0
 
 # Data Processing
-pandas==2.1.4
-numpy==1.26.2
+pandas>=2.1.4
+numpy>=1.24.0
 
 # Visualization
-plotly==5.18.0
-matplotlib==3.8.2
+plotly>=5.18.0
+matplotlib>=3.8.2
 
 # Audio Processing (for voice assistant)
 streamlit-mic-recorder
-requests
-
 pyaudio # Required for local mic access
 pygame # Required for server-side playback control (barge-in)
-# sounddevice==0.4.6
-# soundfile==0.12.1
-# pydub==0.25.1
 
 # Utilities
-python-dateutil==2.8.2
-python-dotenv==1.0.0
+python-dateutil>=2.8.2
+python-dotenv>=1.0.0
 
 # Development
-pytest==7.4.3
+pytest>=7.4.3

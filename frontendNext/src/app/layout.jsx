@@ -8,9 +8,9 @@ import "./globals.scss";
 import "./eduquill.scss";
 
 export const metadata = {
-  title: "EduQuill - AI Learning Assistant",
+  title: "EduQuill Lite — AI Tutoring & Assessment",
   description:
-    "EduQuill is an AI-powered learning assistant with RAG chat, document management, and voice workflows backed by FastAPI.",
+    "EduQuill Lite is an agentic AI-powered web platform for tutoring, quiz generation, and grading for inclusive, smart classrooms.",
 };
 
 export default function RootLayout({ children }) {
