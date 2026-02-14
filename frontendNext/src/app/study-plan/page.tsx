@@ -140,7 +140,7 @@ export default function StudyPlanPage() {
   const [apiKey, setApiKey] = useState("");
   const modelOptions = useMemo(() => getModelOptions(provider), [provider]);
   useEffect(() => {
-    if (!modelOptions.includes(model)) setModel(modelOptions[0]);
+    if (!modelOptions.some((m) => m.value === model)) setModel(modelOptions[0]?.value);
   }, [modelOptions, model]);
 
   // ── Chat state ──
@@ -838,8 +838,8 @@ export default function StudyPlanPage() {
                     onChange={(e) => setModel(e.target.value)}
                   >
                     {modelOptions.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
+                      <option key={m.value} value={m.value}>
+                        {m.label}
                       </option>
                     ))}
                   </select>

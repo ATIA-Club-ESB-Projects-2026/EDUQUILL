@@ -142,6 +142,7 @@ class VoiceAgent(BaseAgent):
             "provider_type": VOICE_LLM_PROVIDER,
             "model": VOICE_LLM_MODEL,
             "api_key": VOICE_GROQ_API_KEY or None,
+            "doc_type": "course_material",
         }
         if voice_instruction.strip():
             rag_input["extra_instruction"] = voice_instruction

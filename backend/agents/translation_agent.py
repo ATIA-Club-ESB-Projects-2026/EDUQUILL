@@ -222,7 +222,7 @@ class TranslationAgent(BaseAgent):
             else:
                 logger.info("✅ Requête déjà en anglais")
 
-            # ÉTAPE 3: Traitement RAG
+            # ÉTAPE 3: Traitement RAG (only search course materials, not timetables)
             logger.info(f"🤖 Appel RAG avec: {query_for_rag[:100]}...")
             
             answer_en, data = await rag_answer(
@@ -231,7 +231,8 @@ class TranslationAgent(BaseAgent):
                 session_id=session_id,
                 model=model,
                 provider_type=provider_type,
-                api_key=api_key
+                api_key=api_key,
+                doc_type="course_material",
             )
             
             logger.info(f"✅ Réponse RAG obtenue: {answer_en[:100]}...")

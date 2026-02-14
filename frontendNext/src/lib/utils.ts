@@ -31,6 +31,24 @@ export function getModelOptions(provider: string): ModelOption[] {
   return MODEL_MAP[provider] ?? MODEL_MAP.ollama;
 }
 
+/** Generate a random session ID. */
+export function generateSessionId(): string {
+  return (
+    Math.random().toString(36).slice(2, 10) +
+    "-" +
+    Date.now().toString(36)
+  );
+}
+
+/**
+ * Build a feature-scoped session ID.
+ * Each feature (chat, voice, translation) gets its own memory namespace
+ * so conversation history doesn't leak between them.
+ */
+export function scopedSessionId(baseId: string, feature: "chat" | "voice" | "translation"): string {
+  return `${feature}-${baseId}`;
+}
+
 /** Human-readable file-size string. */
 export function formatBytes(bytes: number, decimals = 1): string {
   if (bytes === 0) return "0 Bytes";

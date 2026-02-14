@@ -632,10 +632,15 @@ def query_rag(
     max_chunk_sentences: Optional[int] = None,
     extract_sentences: Optional[bool] = None,
     strip_boilerplate: Optional[bool] = None,
+    doc_type: Optional[str] = None,
 ) -> Tuple[str, List[Dict], Dict[str, float]]:
     """
     Retrieve context for a question (no LLM generation).
     Returns (context_text, sources, timings).
+
+    Args:
+        doc_type: If provided, only search documents with this doc_type
+                  metadata value (e.g. "course_material").
     """
     timings: Dict[str, float] = {}
     total_start = time.perf_counter()
@@ -651,15 +656,23 @@ def query_rag(
     query_emb = embed_query(question)
     timings["query_embedding_ms"] = (time.perf_counter() - t0) * 1000
 
+    # Build optional Chroma where-filter
+    where_filter = None
+    if doc_type:
+        where_filter = {"doc_type": doc_type}
+
     # Chroma query
     t0 = time.perf_counter()
     collection = _get_collection()
     try:
-        result = collection.query(
+        query_kwargs = dict(
             query_embeddings=[query_emb],
             n_results=top_k,
             include=["documents", "metadatas", "distances"],
         )
+        if where_filter:
+            query_kwargs["where"] = where_filter
+        result = collection.query(**query_kwargs)
     except Exception as e:
         msg = str(e)
         if "dimension" in msg.lower():

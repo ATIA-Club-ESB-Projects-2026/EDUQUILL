@@ -8,7 +8,7 @@ import {
   getSupportedLanguages,
   healthCheck,
 } from "@/lib/apiClient";
-import { getModelOptions, generateSessionId } from "@/lib/utils";
+import { getModelOptions, generateSessionId, scopedSessionId } from "@/lib/utils";
 import { useSettings } from "@/lib/settings";
 
 type ChatSource = {
@@ -81,7 +81,7 @@ export default function TranslationPage() {
     try {
       const response = await multilingualChat({
         query: trimmed,
-        session_id: settings.sessionId || generateSessionId(),
+        session_id: scopedSessionId(settings.sessionId || generateSessionId(), "translation"),
         user_lang: autoDetect ? undefined : selectedLang,
         k: settings.retrieveK || 3,
         model: settings.chatModel || "llama-3.3-70b-versatile",

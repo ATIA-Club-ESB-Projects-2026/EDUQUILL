@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import TemplateShell from "@/components/eduquill/TemplateShell";
 import { voiceConverse } from "@/lib/apiClient";
-import { base64ToBlob, formatDuration } from "@/lib/utils";
+import { base64ToBlob, formatDuration, scopedSessionId } from "@/lib/utils";
 import { useAudioRecorder } from "@/lib/useAudioRecorder";
 import { useSettings } from "@/lib/settings";
 import {
@@ -120,7 +120,7 @@ export default function VoicePage() {
     try {
       const response = await voiceConverse({
         file,
-        session_id: settings.sessionId,
+        session_id: scopedSessionId(settings.sessionId, "voice"),
         tts_provider: ttsProvider,
         voice_id: settings.ttsVoice,
       });

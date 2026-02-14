@@ -20,13 +20,17 @@ async def rag_answer(
     session_id: Optional[str] = None,
     model: str = _DEFAULT_MODEL,
     provider_type: str = _DEFAULT_PROVIDER,
-    api_key: Optional[str] = _DEFAULT_API_KEY
+    api_key: Optional[str] = _DEFAULT_API_KEY,
+    doc_type: Optional[str] = None,
 ) -> Tuple[str, Dict]:
     """
     Perform RAG query - retrieve documents and generate answer.
     Returns (answer, metadata dict with sources).
+
+    Args:
+        doc_type: If provided, only retrieve documents tagged with this type.
     """
-    context, sources, retrieval_timings = query_rag(query, top_k=k)
+    context, sources, retrieval_timings = query_rag(query, top_k=k, doc_type=doc_type)
     answer, llm_timings = stream_answer(
         question=query,
         context=context,

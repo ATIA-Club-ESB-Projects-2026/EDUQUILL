@@ -402,7 +402,7 @@ class DocumentProcessor:
         return [chunk.page_content for chunk in chunks]
 
 
-def ingest_document(file_path: str, doc_id: str, title: str) -> int:
+def ingest_document(file_path: str, doc_id: str, title: str, doc_type: str = "course_material") -> int:
     """
     Ingest document into vector store.
     
@@ -413,6 +413,8 @@ def ingest_document(file_path: str, doc_id: str, title: str) -> int:
         file_path: Path to the document file
         doc_id: Unique document ID
         title: Document title
+        doc_type: Document type tag for filtering (e.g. "course_material",
+                  "study_plan"). Defaults to "course_material".
         
     Returns:
         Number of chunks created
@@ -430,6 +432,7 @@ def ingest_document(file_path: str, doc_id: str, title: str) -> int:
                 "metadata": {
                     "doc_id": doc_id,
                     "title": title,
+                    "doc_type": doc_type,
                     **processed.get("metadata", {}),
                 },
             }
@@ -440,7 +443,7 @@ def ingest_document(file_path: str, doc_id: str, title: str) -> int:
     try:
         chunks = processor.pdf_to_chunks(file_path)
         metadatas: List[Dict] = [
-            {"doc_id": doc_id, "title": title, "chunk_index": i}
+            {"doc_id": doc_id, "title": title, "chunk_index": i, "doc_type": doc_type}
             for i in range(len(chunks))
         ]
         store = VectorStore()

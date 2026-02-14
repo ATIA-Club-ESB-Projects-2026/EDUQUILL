@@ -62,6 +62,7 @@ class RAGAgent(BaseAgent):
         strip_boilerplate = input_data.get("strip_boilerplate")
         history_limit = input_data.get("history_limit")
         extra_instruction = input_data.get("extra_instruction")
+        doc_type = input_data.get("doc_type")
         
         # Low-latency retrieval (no LLM)
         query_kwargs = {"top_k": k}
@@ -75,6 +76,8 @@ class RAGAgent(BaseAgent):
             query_kwargs["extract_sentences"] = extract_sentences
         if strip_boilerplate is not None:
             query_kwargs["strip_boilerplate"] = strip_boilerplate
+        if doc_type is not None:
+            query_kwargs["doc_type"] = doc_type
         context, sources, retrieval_timings = query_rag(query, **query_kwargs)
 
         # Generate LLM answer (Ollama or Groq)

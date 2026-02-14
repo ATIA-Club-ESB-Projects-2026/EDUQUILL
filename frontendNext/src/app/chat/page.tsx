@@ -8,7 +8,7 @@ import {
   clearChatHistory,
   healthCheck,
 } from "@/lib/apiClient";
-import { getModelOptions } from "@/lib/utils";
+import { getModelOptions, scopedSessionId } from "@/lib/utils";
 import { useSettings } from "@/lib/settings";
 
 type ChatSource = {
@@ -38,7 +38,7 @@ export default function ChatPage() {
     refreshInterval: 10000,
   });
 
-  const isBackendHealthy = backendHealthy?.status === "healthy";
+  const isBackendHealthy = backendHealthy === true;
 
   const modelOptions = useMemo(
     () => getModelOptions(settings.chatProvider),
@@ -64,7 +64,7 @@ export default function ChatPage() {
     try {
       const response = await chatQuery({
         query: trimmed,
-        session_id: settings.sessionId,
+        session_id: scopedSessionId(settings.sessionId, "chat"),
         k: settings.retrieveK,
         model: settings.chatModel,
         provider_type: settings.chatProvider,
@@ -101,7 +101,7 @@ export default function ChatPage() {
   const handleClear = async () => {
     setMessages([]);
     try {
-      await clearChatHistory(settings.sessionId);
+      await clearChatHistory(scopedSessionId(settings.sessionId, "chat"));
     } catch (_) {
       // ignore clearing errors
     }
