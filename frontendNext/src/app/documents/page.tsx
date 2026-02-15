@@ -18,7 +18,7 @@ export default function DocumentsPage() {
     refreshInterval: 10000,
   });
 
-  const isBackendHealthy = backendHealthy?.status === "healthy";
+  const isBackendHealthy = backendHealthy === true;
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);

@@ -5,14 +5,17 @@ This module handles document upload, processing, and management
 for the knowledge base.
 """
 
-from fastapi import APIRouter, UploadFile, File, HTTPException
-from typing import List
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
+from typing import List, Optional
 import uuid
 import os
 import re
 
 from backend.services.document_processor import ingest_document
 from backend.schemas.document import DocumentUploadResponse
+from backend.core.auth import get_optional_user
+from backend.models.database import User
+from backend.services.activity_tracker import track
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -96,7 +99,10 @@ def extract_topics_from_text(text: str) -> List[dict]:
 
 
 @router.post("/upload", response_model=DocumentUploadResponse)
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(
+    file: UploadFile = File(...),
+    user: Optional[User] = Depends(get_optional_user),
+):
     """
     Upload a document to the knowledge base.
     
@@ -170,6 +176,23 @@ async def upload_document(file: UploadFile = File(...)):
             upload_message = f"Document uploaded but indexing failed: {indexing_error}"
         if ocr_used:
             upload_message += " [OCR used]"
+
+        # Track document upload for logged-in students
+        if user and user.role == "student":
+            topic_names = [t.get("name", "") for t in extracted_topics[:5]] if extracted_topics else []
+            track(
+                user_id=user.id,
+                feature="documents",
+                action="upload",
+                topic=", ".join(topic_names) if topic_names else file.filename,
+                detail={
+                    "filename": file.filename,
+                    "doc_id": doc_id,
+                    "chunks": chunk_count,
+                    "topics": topic_names,
+                    "ocr_used": ocr_used,
+                },
+            )
 
         return DocumentUploadResponse(
             doc_id=doc_id, 

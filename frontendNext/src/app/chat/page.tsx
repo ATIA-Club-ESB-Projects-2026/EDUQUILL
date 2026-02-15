@@ -13,9 +13,9 @@ import { useSettings } from "@/lib/settings";
 
 type ChatSource = {
   doc_id: string;
-  title: string;
-  chunk_index: number;
-  text: string;
+  title?: string;
+  chunk_index?: number;
+  text?: string;
   score: number;
 };
 

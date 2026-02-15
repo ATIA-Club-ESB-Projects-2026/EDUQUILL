@@ -26,7 +26,7 @@ TODO:
 """
 Translation API endpoints.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from typing import Optional
 import logging
 
@@ -39,6 +39,9 @@ from backend.schemas.translation import (
     ChatTranslationResponse
 )
 from backend.agents.translation_agent import TranslationAgent, multilingual_chat
+from backend.core.auth import get_optional_user
+from backend.models.database import User
+from backend.services.activity_tracker import track
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -90,7 +93,7 @@ async def translate_text(
 @router.post("/chat")
 async def multilingual_chat_endpoint(
     request: ChatTranslationRequest,
-    current_user = None
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
     """
     Multilingual chat endpoint.
@@ -111,6 +114,18 @@ async def multilingual_chat_endpoint(
         )
         
         logger.info(f"✅ Agent returned result successfully")
+
+        # Track activity for logged-in students
+        if current_user and current_user.role == "student":
+            track(
+                user_id=current_user.id,
+                feature="translation",
+                action="translate",
+                detail={
+                    "query": request.query,
+                    "user_lang": getattr(result, "user_lang", request.user_lang) if not isinstance(result, dict) else result.get("user_lang", request.user_lang),
+                },
+            )
         
         # Retourner directement le résultat (déjà nettoyé dans l'agent)
         return result

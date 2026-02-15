@@ -1,10 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/lib/authContext";
 
 const HeaderOne = () => {
   let pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const [scroll, setScroll] = useState(false);
   const [isMenuActive, setIsMenuActive] = useState(false);
   useEffect(() => {
@@ -74,7 +77,6 @@ const HeaderOne = () => {
         { href: "/documents", label: "📄 Documents" },
         { href: "/hands-free", label: "🙌 Hands-Free Usage" },
         { href: "/settings", label: "⚙️ Settings" },
-        { href: "/login", label: "🔑 Login" },
       ],
     },
     {
@@ -90,6 +92,9 @@ const HeaderOne = () => {
         { href: "/dashboard", label: "📊 Dashboard" },
         { href: "/study-plan", label: "📚 Study Plan" },
         { href: "/recommendations", label: "🌐 Recommendations" },
+        ...(user?.role === "teacher"
+          ? [{ href: "/teacher-dashboard", label: "👩‍🏫 Teacher Dashboard" }]
+          : []),
       ],
     },
     { href: "/settings", label: "Settings" },
@@ -197,12 +202,34 @@ const HeaderOne = () => {
                   <i className='ph-bold ph-magnifying-glass' />
                 </button>
               </form>
-              <Link
-                href='/login'
-                className='info-action w-52 h-52 bg-main-25 hover-bg-main-600 border border-neutral-30 rounded-circle flex-center text-2xl text-neutral-500 hover-text-white hover-border-main-600'
-              >
-                <i className='ph ph-user-circle' />
-              </Link>
+              {user ? (
+                <div className='flex-align gap-8'>
+                  <span
+                    className='text-sm text-neutral-500 d-none d-xl-inline'
+                    title={`${user.full_name} (${user.role})`}
+                  >
+                    {user.role === "teacher" ? "👩‍🏫" : "🎓"} {user.full_name}
+                  </span>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      logout();
+                      router.push("/");
+                    }}
+                    className='w-52 h-52 bg-main-25 hover-bg-main-600 border border-neutral-30 rounded-circle flex-center text-2xl text-neutral-500 hover-text-white hover-border-main-600'
+                    title='Logout'
+                  >
+                    <i className='ph ph-sign-out' />
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  href='/login'
+                  className='info-action w-52 h-52 bg-main-25 hover-bg-main-600 border border-neutral-30 rounded-circle flex-center text-2xl text-neutral-500 hover-text-white hover-border-main-600'
+                >
+                  <i className='ph ph-user-circle' />
+                </Link>
+              )}
               <button
                 type='button'
                 className='toggle-mobileMenu d-lg-none text-neutral-200 flex-center'

@@ -3,6 +3,7 @@
 import { ReactNode } from "react";
 import { SWRConfig } from "swr";
 import { SettingsProvider } from "@/lib/settings";
+import { AuthProvider } from "@/lib/authContext";
 
 export default function Providers({ children }: { children: ReactNode }) {
   return (
@@ -12,9 +13,11 @@ export default function Providers({ children }: { children: ReactNode }) {
         shouldRetryOnError: false,
       }}
     >
-      <SettingsProvider>
-        {children}
-      </SettingsProvider>
+      <AuthProvider>
+        <SettingsProvider>
+          {children}
+        </SettingsProvider>
+      </AuthProvider>
     </SWRConfig>
   );
 }

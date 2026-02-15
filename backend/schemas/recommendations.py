@@ -1,87 +1,60 @@
 """
 Recommendations Schemas.
 
-Pydantic models for recommendation-related data validation.
-
-TODO:
-- Define RecommendationRequest schema
-- Define Recommendation schema
-- Define Course schema
-- Define Material schema
-- Add validation rules
+Pydantic models for the recommendation system.
 """
 
-# from pydantic import BaseModel, Field, HttpUrl
-# from typing import List, Optional, Dict
-# from datetime import datetime
-# from enum import Enum
+from pydantic import BaseModel, Field
+from typing import List, Optional
+from datetime import datetime
 
-# class RecommendationType(str, Enum):
-#     """Recommendation type enumeration."""
-#     COURSE = "course"
-#     MATERIAL = "material"
-#     CERTIFICATION = "certification"
 
-# class RecommendationRequest(BaseModel):
-#     """Schema for recommendation request."""
-#     user_id: str
-#     recommendation_type: RecommendationType
-#     topics: Optional[List[str]] = None
-#     skill_level: Optional[str] = None
-#     limit: int = Field(10, ge=1, le=50)
+class RecommendationItem(BaseModel):
+    """A single recommended resource."""
 
-# class Course(BaseModel):
-#     """Schema for a course recommendation."""
-#     course_id: str
-#     title: str
-#     platform: str  # coursera, udemy, edx, etc.
-#     url: HttpUrl
-#     instructor: Optional[str] = None
-#     rating: Optional[float] = None
-#     duration: Optional[str] = None
-#     price: Optional[str] = None
-#     description: str
-#     topics: List[str]
+    title: str
+    description: str
+    source: str  # e.g. "Coursera", "YouTube", "Khan Academy", "arXiv"
+    url: Optional[str] = None
+    type: str  # course | video | book | paper | tutorial | exercise | certification
+    relevance: int = Field(ge=0, le=100, description="0-100 relevance score")
+    reason: str  # why this was recommended
+    difficulty: str = "intermediate"  # beginner | intermediate | advanced
+    estimated_time: Optional[str] = None  # e.g. "4 hours", "6 weeks"
 
-# class Material(BaseModel):
-#     """Schema for a learning material recommendation."""
-#     material_id: str
-#     title: str
-#     type: str  # article, video, book, etc.
-#     url: Optional[HttpUrl] = None
-#     description: str
-#     topics: List[str]
-#     relevance_score: float
 
-# class Certification(BaseModel):
-#     """Schema for a certification recommendation."""
-#     certification_id: str
-#     title: str
-#     provider: str
-#     url: HttpUrl
-#     description: str
-#     requirements: List[str]
-#     duration: Optional[str] = None
-#     cost: Optional[str] = None
+class RecommendationCategory(BaseModel):
+    """A group of recommendations under a common theme."""
 
-# class Recommendation(BaseModel):
-#     """Schema for a recommendation."""
-#     recommendation_id: str
-#     recommendation_type: RecommendationType
-#     courses: Optional[List[Course]] = []
-#     materials: Optional[List[Material]] = []
-#     certifications: Optional[List[Certification]] = []
-#     reasoning: str
-#     generated_at: datetime
+    category: str  # e.g. "📖 Course Materials", "🎥 Videos"
+    emoji: str = ""
+    items: List[RecommendationItem]
 
-# class RecommendationFeedback(BaseModel):
-#     """Schema for recommendation feedback."""
-#     recommendation_id: str
-#     item_id: str
-#     helpful: bool
-#     rating: Optional[int] = Field(None, ge=1, le=5)
-#     comment: Optional[str] = None
 
-# TODO: Add more recommendation-related schemas as needed
-# TODO: Add validation rules
-# TODO: Add documentation strings
+class RecommendationResponse(BaseModel):
+    """Full recommendation payload returned to the frontend."""
+
+    categories: List[RecommendationCategory]
+    learning_profile: "LearningProfile"
+    generated_at: str
+
+
+class LearningProfile(BaseModel):
+    """Summary of the student's learning activity used to drive recommendations."""
+
+    top_topics: List[str] = []
+    total_interactions: int = 0
+    features_used: List[str] = []
+    weak_areas: List[str] = []
+    strong_areas: List[str] = []
+    study_plan_subjects: List[str] = []
+    languages_used: List[str] = []
+    documents_uploaded: List[str] = []
+    activity_days: int = 0
+    recent_queries: List[str] = []       # last N raw questions the student asked
+    upcoming_exams: List[str] = []       # exams from study plan generation
+    document_subjects: List[str] = []    # subjects extracted from uploaded docs
+
+
+# Needed for forward ref
+RecommendationResponse.model_rebuild()

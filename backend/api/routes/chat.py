@@ -5,17 +5,50 @@ This module handles the main conversational chatbot functionality
 using the RAG pipeline.
 """
 
-from fastapi import APIRouter, HTTPException
+import re
+from fastapi import APIRouter, HTTPException, Depends
+from typing import Optional
 
 from backend.schemas.chat import ChatRequest, ChatResponse, ChatResponseSource
 from backend.services.retrieval import rag_answer
 from backend.core.memory import add_message, get_history, clear_memory
+from backend.core.auth import get_optional_user
+from backend.models.database import User
+from backend.services.activity_tracker import track
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
+def _extract_topic(query: str) -> Optional[str]:
+    """
+    Fast, lightweight topic extraction from a user query.
+
+    Tries a few heuristic patterns common in educational questions.
+    Returns a short topic string or None.
+    """
+    q = query.strip()
+    if not q:
+        return None
+
+    # "what is X", "explain X", "define X", "tell me about X"
+    m = re.search(
+        r"(?:what\s+is|explain|define|tell\s+me\s+about|describe|how\s+does|how\s+do|how\s+to)\s+(.+?)[\?\.]?$",
+        q, re.IGNORECASE,
+    )
+    if m:
+        return m.group(1).strip()[:80]
+
+    # "… about X" / "… regarding X" / "… related to X"
+    m = re.search(r"(?:about|regarding|related\s+to|concerning)\s+(.+?)[\?\.]?$", q, re.IGNORECASE)
+    if m:
+        return m.group(1).strip()[:80]
+
+    # Fallback: first 60 chars of the query itself (acts as a rough topic)
+    return q[:60]
+
+
 @router.post("/query", response_model=ChatResponse)
-async def chat_query(payload: ChatRequest):
+async def chat_query(payload: ChatRequest, user: Optional[User] = Depends(get_optional_user)):
     """
     Send a message to EduQuill and get a RAG-powered response.
     
@@ -25,6 +58,7 @@ async def chat_query(payload: ChatRequest):
     3. Saves the conversation to memory if session_id is provided
     4. Returns the answer with source citations
     """
+    answer = ""
     try:
         answer, data = await rag_answer(
             query=payload.query, 
@@ -64,6 +98,16 @@ async def chat_query(payload: ChatRequest):
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        # Track activity for logged-in students
+        if user and user.role == "student" and answer:
+            track(
+                user_id=user.id,
+                feature="chat",
+                action="query",
+                topic=_extract_topic(payload.query),
+                detail={"query": payload.query, "answer_len": len(answer)},
+            )
 
 
 @router.get("/history/{session_id}")

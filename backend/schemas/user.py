@@ -1,56 +1,63 @@
 """
-User Schemas.
-
-Pydantic models for user-related data validation.
-
-TODO:
-- Define UserCreate schema
-- Define UserLogin schema
-- Define UserResponse schema
-- Define Token schema
-- Add validation rules
+User Schemas – Pydantic models for auth and user data.
 """
 
-# from pydantic import BaseModel, EmailStr, Field
-# from typing import Optional
-# from datetime import datetime
+from datetime import datetime
+from typing import Optional, Literal
 
-# class UserBase(BaseModel):
-#     """Base user schema."""
-#     email: EmailStr
-#     username: str
-#     role: str = "student"  # student or teacher
+from pydantic import BaseModel, Field
 
-# class UserCreate(UserBase):
-#     """Schema for user registration."""
-#     password: str = Field(..., min_length=8)
-#     full_name: str
 
-# class UserLogin(BaseModel):
-#     """Schema for user login."""
-#     email: EmailStr
-#     password: str
+# ---------------------------------------------------------------------------
+# Auth
+# ---------------------------------------------------------------------------
 
-# class UserResponse(UserBase):
-#     """Schema for user response."""
-#     id: str
-#     full_name: str
-#     created_at: datetime
-#     is_active: bool = True
-    
-#     class Config:
-#         from_attributes = True
 
-# class Token(BaseModel):
-#     """Schema for JWT token."""
-#     access_token: str
-#     token_type: str = "bearer"
+class UserCreate(BaseModel):
+    """Payload for POST /auth/register."""
 
-# class TokenData(BaseModel):
-#     """Schema for token payload."""
-#     user_id: Optional[str] = None
-#     email: Optional[str] = None
+    email: str = Field(..., min_length=3)
+    username: str = Field(..., min_length=3, max_length=32)
+    password: str = Field(..., min_length=6)
+    full_name: str = Field(..., min_length=1)
+    role: Literal["student", "teacher"] = "student"
 
-# TODO: Add more user-related schemas as needed
-# TODO: Add validation rules
-# TODO: Add documentation strings
+
+class UserLogin(BaseModel):
+    """Payload for POST /auth/login."""
+
+    email: str
+    password: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: "UserResponse"
+
+
+class TokenData(BaseModel):
+    user_id: Optional[str] = None
+    email: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# User responses
+# ---------------------------------------------------------------------------
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    username: str
+    full_name: str
+    role: str
+    is_active: bool = True
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# Allow forward-ref resolution for Token.user
+Token.model_rebuild()

@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import useSWR from "swr";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { healthCheck } from "@/lib/apiClient";
 
 const NAV_ITEMS = [
   { href: "/", label: "Home" },
@@ -28,7 +30,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     refreshInterval: 15000,
   });
 
-  const isBackendHealthy = backendHealthy?.status === "healthy";
+  const isBackendHealthy = backendHealthy === true;
 
   return (
     <div className="eduquill-shell">
@@ -54,31 +56,25 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="eduquill-sidebar-nav">
-          {NAV_SECTIONS.map((section) => (
-            <div key={section.label} className="eduquill-nav-section">
-              <div className="eduquill-nav-section-label">{section.label}</div>
-              <ul className="eduquill-nav">
-                {section.items.map((item) => {
-                  const isActive =
-                    item.href === "/"
-                      ? pathname === "/"
-                      : pathname.startsWith(item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        className={isActive ? "active" : ""}
-                        onClick={() => setSidebarOpen(false)}
-                      >
-                        <span className="eduquill-nav-icon">{item.icon}</span>
-                        {item.label}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+          <ul className="eduquill-nav">
+            {NAV_ITEMS.map((item) => {
+              const isActive =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(item.href);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className={isActive ? "active" : ""}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </nav>
 
         <div className="eduquill-sidebar-footer">
@@ -118,7 +114,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             </button>
             <div>
               <strong>
-                {NAV_SECTIONS.flatMap((s) => s.items).find(
+                {NAV_ITEMS.find(
                   (i) =>
                     i.href === "/" ? pathname === "/" : pathname.startsWith(i.href)
                 )?.label || "EduQuill Lite"}

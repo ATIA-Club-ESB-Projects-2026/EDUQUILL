@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import TemplateShell from "@/components/eduquill/TemplateShell";
 import { chatQuery, type ChatSource } from "@/lib/apiClient";
 import { useSettings } from "@/lib/settings";
-import { createSessionId, formatDuration } from "@/lib/utils";
+import { generateSessionId, formatDuration } from "@/lib/utils";
 import {
   loadVoiceHistory,
   requestHandsFreeStart,
@@ -59,7 +59,7 @@ function createEmptyThread(): ConversationThread {
     title: "New conversation",
     createdAt: now,
     updatedAt: now,
-    sessionId: createSessionId(),
+    sessionId: generateSessionId(),
     messages: [],
   };
 }
@@ -114,7 +114,7 @@ function voiceHistoryToThreads(voiceHistory: VoiceHistoryItem[]): ConversationTh
       title,
       createdAt,
       updatedAt: createdAt,
-      sessionId: createSessionId(),
+      sessionId: generateSessionId(),
       messages: [userMsg, assistantMsg],
     };
   });

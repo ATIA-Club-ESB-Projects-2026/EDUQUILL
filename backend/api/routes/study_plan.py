@@ -4,9 +4,13 @@ Study Plan API Routes.
 This module provides endpoints for the Study Plan Agent.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel
+
+from backend.core.auth import get_optional_user
+from backend.models.database import User
+from backend.services.activity_tracker import track
 
 router = APIRouter(prefix="/study-plan", tags=["study-plan"])
 
@@ -115,7 +119,10 @@ async def chat(request: ChatRequest):
 
 
 @router.post("/generate")
-async def generate_plan(request: GenerateRequest):
+async def generate_plan(
+    request: GenerateRequest,
+    user: Optional[User] = Depends(get_optional_user),
+):
     """
     Generate a study plan using OR-Tools optimization.
     """
@@ -140,6 +147,33 @@ async def generate_plan(request: GenerateRequest):
             "provider_type": request.provider_type,
             "api_key": request.api_key
         })
+
+        # Track study plan generation for logged-in students
+        if user and user.role == "student":
+            topic_names = []
+            for t in (request.topics or []):
+                if isinstance(t, dict):
+                    topic_names.append(t.get("name", str(t)))
+                else:
+                    topic_names.append(str(t))
+            exam_names = []
+            for e in (request.exams or []):
+                if isinstance(e, dict):
+                    exam_names.append(e.get("name") or e.get("subject") or str(e))
+                else:
+                    exam_names.append(str(e))
+            track(
+                user_id=user.id,
+                feature="study_plan",
+                action="generate",
+                topic=", ".join(topic_names[:5]) if topic_names else None,
+                detail={
+                    "topics": topic_names,
+                    "exams": exam_names,
+                    "target_date": request.target_date,
+                    "doc_ids": request.doc_ids,
+                },
+            )
         
         return result
     except Exception as e:
@@ -245,7 +279,7 @@ async def extract_schedule(request: ExtractScheduleRequest):
 
 
 @router.post("/mark-session")
-async def mark_session(request: MarkSessionRequest):
+async def mark_session(request: MarkSessionRequest, user: Optional[User] = Depends(get_optional_user)):
     """
     Mark a study session as completed or missed.
     
@@ -262,6 +296,15 @@ async def mark_session(request: MarkSessionRequest):
             "session_id": request.session_id,
             "status": request.status,
         })
+
+        # Track for logged-in students
+        if user and user.role == "student":
+            track(
+                user_id=user.id,
+                feature="study_plan",
+                action="mark_session",
+                detail={"plan_id": request.plan_id, "status": request.status},
+            )
         
         return result
     except Exception as e:

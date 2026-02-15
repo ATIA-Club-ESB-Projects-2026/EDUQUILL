@@ -17,7 +17,7 @@ from backend.schemas.voice import VoiceProcessResponse
 from backend.services.audio_pipeline import audio_pipeline, AudioConfig
 from pydantic import BaseModel
 
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, BackgroundTasks, Depends
 import os
 import io
 import base64
@@ -27,6 +27,9 @@ from backend.schemas.voice import VoiceProcessResponse, TTSRequest
 from backend.services.audio_pipeline import audio_pipeline, AudioConfig
 from backend.services.voice_utils import synthesize_speech
 from backend.agents.voice_agent import VoiceAgent
+from backend.core.auth import get_optional_user
+from backend.models.database import User
+from backend.services.activity_tracker import track
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
@@ -38,7 +41,8 @@ async def converse(
     file: UploadFile = File(...),
     session_id: str = Form(...),
     tts_provider: str = Form("elevenlabs"),
-    voice_id: str = Form("Elli")
+    voice_id: str = Form("Elli"),
+    user: Optional[User] = Depends(get_optional_user),
 ):
     """
     Full conversation loop: Audio -> ASR -> RAG -> TTS
@@ -91,6 +95,14 @@ async def converse(
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Converse failed: {str(e)}")
         finally:
+            # Track activity for logged-in students
+            if user and user.role == "student" and result:
+                track(
+                    user_id=user.id,
+                    feature="voice",
+                    action="query",
+                    detail={"user_text": (result or {}).get("user_text", "")},
+                )
             if os.path.exists(tmp_path):
                 t_cleanup = time.time()
                 os.unlink(tmp_path)

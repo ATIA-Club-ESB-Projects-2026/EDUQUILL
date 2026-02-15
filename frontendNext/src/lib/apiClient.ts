@@ -28,6 +28,27 @@ async function jsonOrThrow(res: Response) {
   return res.json();
 }
 
+/** Read the auth token from localStorage (if present). */
+function authToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = localStorage.getItem("eduquill_auth");
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return parsed.token || null;
+    }
+  } catch { /* noop */ }
+  return null;
+}
+
+/** Build headers with optional Authorization bearer. */
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const tk = authToken();
+  if (tk) headers["Authorization"] = `Bearer ${tk}`;
+  return headers;
+}
+
 // ---------------------------------------------------------------------------
 // Health
 // ---------------------------------------------------------------------------
@@ -71,7 +92,7 @@ export interface ChatResponse {
 export async function chatQuery(params: ChatQueryParams): Promise<ChatResponse> {
   const res = await fetch(`${API_BASE}/chat/query`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(params),
   });
   return jsonOrThrow(res);
@@ -152,6 +173,7 @@ export async function voiceConverse(
   try {
     const res = await fetch(`${API_BASE}/voice/converse`, {
       method: "POST",
+      headers: authHeaders(),
       body: formData,
     });
     return jsonOrThrow(res);
@@ -211,7 +233,8 @@ export type ExtractedChapter = {
 export type ExtractedSchedule = {
   school_hours?: Record<string, string[]>;
   available_hours?: Record<string, string[]>;
-  blocked_slots?: Record<string, string[]>;
+  blocked_slots?: any[];
+  available_times?: string[];
   [key: string]: any;
 };
 
@@ -315,7 +338,7 @@ export async function studyPlanMarkSession(params: {
 }): Promise<any> {
   const res = await fetch(`${API_BASE}/study-plan/mark-session`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(params),
   });
   return jsonOrThrow(res);
@@ -350,7 +373,7 @@ export async function multilingualChat(params: {
 }> {
   const res = await fetch(`${API_BASE}/translation/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(params),
   });
   return jsonOrThrow(res);
@@ -361,5 +384,260 @@ export async function getSupportedLanguages(): Promise<{
   languages: Record<string, string>;
 }> {
   const res = await fetch(`${API_BASE}/translation/languages`);
+  return jsonOrThrow(res);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Study Plan – list plans                                            */
+/* ------------------------------------------------------------------ */
+
+/** List all active study plans. */
+export async function studyPlanList(): Promise<{
+  plans: Record<string, unknown>[];
+  total: number;
+}> {
+  const res = await fetch(`${API_BASE}/study-plan/plans`);
+  return jsonOrThrow(res);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Teacher Dashboard                                                   */
+/* ------------------------------------------------------------------ */
+
+export interface TeacherStudentCard {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  total_interactions: number;
+  features_used: Record<string, number>;
+  top_topics: { topic: string; count: number }[];
+  recent_queries: { query: string; topic: string | null; date: string }[];
+  study_plan_adherence: number | null;
+  study_plan_completed: number;
+  study_plan_missed: number;
+  study_plans_generated: number;
+  languages_used: string[];
+  days_active: number;
+  doc_uploads: number;
+  translations: number;
+  engagement_score: number;
+  risk_level: "high" | "medium" | "low";
+  study_subjects: string[];
+  exams: string[];
+  last_active: string;
+  last_active_date: string | null;
+}
+
+export interface TeacherDashboardData {
+  period_days: number;
+  generated_at: string;
+  total_students: number;
+  active_students: number;
+  inactive_students_count: number;
+  total_interactions: number;
+  engagement: {
+    avg_interactions_per_student: number;
+    avg_engagement_score: number;
+    avg_days_active: number;
+    engagement_rate: number;
+    risk_breakdown: { high: number; medium: number; low: number };
+  };
+  feature_breakdown: Record<string, number>;
+  top_topics: { topic: string; count: number }[];
+  difficulty_insights: {
+    topic: string;
+    question_count: number;
+    student_count: number;
+    sample_questions: string[];
+  }[];
+  study_plan_stats: {
+    total_plans_generated: number;
+    students_with_plans: number;
+    avg_adherence: number | null;
+    class_subjects: { subject: string; student_count: number }[];
+    upcoming_exams: string[];
+  };
+  daily_trend: { date: string; count: number }[];
+  weekly_trend: { week: string; label: string; count: number }[];
+  peak_hours: { hour: number; count: number }[];
+  class_languages: { language: string; count: number }[];
+  recent_activity: {
+    student_name: string;
+    feature: string;
+    action: string;
+    description: string;
+    topic: string | null;
+    time_ago: string;
+    created_at: string;
+  }[];
+  inactive_students: {
+    id: string;
+    name: string;
+    email: string;
+    joined: string | null;
+  }[];
+  students: TeacherStudentCard[];
+}
+
+export interface TeacherInsight {
+  title: string;
+  description: string;
+  category: string;
+  priority: "high" | "medium" | "low";
+  emoji: string;
+}
+
+export interface TeacherRecommendationsData {
+  insights: TeacherInsight[];
+  generated_at: string;
+  based_on: {
+    period_days: number;
+    total_students: number;
+    active_students: number;
+    total_interactions: number;
+  };
+}
+
+export async function fetchTeacherDashboard(
+  token: string,
+  days = 30
+): Promise<TeacherDashboardData> {
+  const res = await fetch(`${API_BASE}/teacher/dashboard?days=${days}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return jsonOrThrow(res);
+}
+
+export async function fetchTeacherRecommendations(
+  token: string,
+  days = 30
+): Promise<TeacherRecommendationsData> {
+  const res = await fetch(`${API_BASE}/teacher/recommendations?days=${days}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return jsonOrThrow(res);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Recommendations                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface RecommendationItem {
+  title: string;
+  description: string;
+  source: string;
+  url?: string | null;
+  type: string;
+  relevance: number;
+  reason: string;
+  difficulty: string;
+  estimated_time?: string | null;
+}
+
+export interface RecommendationCategory {
+  category: string;
+  emoji: string;
+  items: RecommendationItem[];
+}
+
+export interface LearningProfile {
+  top_topics: string[];
+  total_interactions: number;
+  features_used: string[];
+  weak_areas: string[];
+  strong_areas: string[];
+  study_plan_subjects: string[];
+  languages_used: string[];
+  documents_uploaded: string[];
+  activity_days: number;
+  recent_queries: string[];
+  upcoming_exams: string[];
+  document_subjects: string[];
+}
+
+export interface RecommendationResponse {
+  categories: RecommendationCategory[];
+  learning_profile: LearningProfile;
+  generated_at: string;
+}
+
+export async function fetchRecommendations(
+  days = 90
+): Promise<RecommendationResponse> {
+  const res = await fetch(`${API_BASE}/recommendations/?days=${days}`, {
+    headers: authHeaders(),
+  });
+  return jsonOrThrow(res);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Student Dashboard Analytics                                        */
+/* ------------------------------------------------------------------ */
+
+export interface StudentDashboardMetrics {
+  documents_indexed: number;
+  chat_sessions: number;
+  voice_sessions: number;
+  total_questions: number;
+  translations: number;
+  study_plans_generated: number;
+  study_sessions_completed: number;
+  study_sessions_missed: number;
+  plan_adherence: number | null;
+  days_active: number;
+  streak: number;
+}
+
+export interface FeatureBreakdownItem {
+  count: number;
+  label: string;
+  emoji: string;
+}
+
+export interface ActivityFeedItem {
+  id: string;
+  feature: string;
+  action: string;
+  emoji: string;
+  description: string;
+  topic: string | null;
+  time_ago: string;
+  created_at: string;
+}
+
+export interface WeeklyTrendItem {
+  week: string;
+  label: string;
+  count: number;
+}
+
+export interface DailyTrendItem {
+  date: string;
+  count: number;
+}
+
+export interface StudentDashboardData {
+  period_days: number;
+  total_interactions: number;
+  metrics: StudentDashboardMetrics;
+  feature_breakdown: Record<string, FeatureBreakdownItem>;
+  top_topics: { topic: string; count: number }[];
+  weak_areas: string[];
+  study_subjects: string[];
+  upcoming_exams: string[];
+  document_topics: string[];
+  languages_used: string[];
+  weekly_trend: WeeklyTrendItem[];
+  daily_trend: DailyTrendItem[];
+  recent_activity: ActivityFeedItem[];
+}
+
+export async function fetchStudentDashboard(
+  days = 90
+): Promise<StudentDashboardData> {
+  const res = await fetch(`${API_BASE}/student/dashboard?days=${days}`, {
+    headers: authHeaders(),
+  });
   return jsonOrThrow(res);
 }
