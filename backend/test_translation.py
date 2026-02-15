@@ -3,6 +3,7 @@ Test script pour l'endpoint de traduction.
 """
 import requests
 import json
+import os
 
 url = "http://localhost:8000/api/v1/translation/chat"
 
@@ -13,7 +14,7 @@ payload = {
     "k": 3,
     "model": "llama-3.1-8b-instant",
     "provider_type": "groq",
-    "api_key": "REDACTED_KEY"
+    "api_key": os.environ.get("GROQ_API_KEY", "")
 }
 
 print("📤 Envoi de la requête...")

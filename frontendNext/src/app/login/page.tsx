@@ -47,8 +47,13 @@ export default function LoginPage() {
 
   useEffect(() => { setMounted(true); }, []);
 
+  useEffect(() => {
+    if (user) {
+      router.push(user.role === "teacher" ? "/teacher-dashboard" : "/dashboard");
+    }
+  }, [user, router]);
+
   if (user) {
-    router.push(user.role === "teacher" ? "/teacher-dashboard" : "/dashboard");
     return null;
   }
 

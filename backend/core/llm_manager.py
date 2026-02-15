@@ -12,7 +12,7 @@ import os
 # Default settings
 DEFAULT_MODEL = "llama-3.1-8b-instant"
 DEFAULT_PROVIDER = "groq"
-DEFAULT_GROQ_API_KEY = "REDACTED_KEY"
+DEFAULT_GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
 
 def get_groq_api_key() -> str:
