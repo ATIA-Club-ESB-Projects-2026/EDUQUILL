@@ -7,6 +7,8 @@ from backend.api.routes.auth import router as auth_router
 from backend.api.routes.teacher import router as teacher_router
 from backend.api.routes.recommendations import router as recommendations_router
 from backend.api.routes.student_dashboard import router as student_dashboard_router
+from backend.api.routes.quiz import router as quiz_router
+from backend.api.routes.assessment import router as assessment_router
 
 __all__ = [
     "chat_router",
@@ -17,4 +19,6 @@ __all__ = [
     "teacher_router",
     "recommendations_router",
     "student_dashboard_router",
+    "quiz_router",
+    "assessment_router",
 ]

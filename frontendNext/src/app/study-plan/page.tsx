@@ -527,10 +527,16 @@ export default function StudyPlanPage() {
           }
         }
       } catch (err) {
-        console.error("Mark session error:", err);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : typeof err === "object" && err !== null && "details" in err
+            ? String((err as Record<string, unknown>).details)
+            : String(err);
+        console.error("Mark session error:", msg);
         setMessages((p) => [
           ...p,
-          { role: "assistant", content: `\u274c Error marking session: ${err instanceof Error ? err.message : "unknown"}` },
+          { role: "assistant", content: `\u274c Error marking session: ${msg}` },
         ]);
       }
     },

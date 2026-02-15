@@ -81,7 +81,7 @@ export default function SettingsPage() {
             }
           />
           <div className="eduquill-muted" style={{ marginTop: "8px" }}>
-            Session ID: <code>{settings.sessionId}</code>
+            Session ID: <code>{settings.sessionId || "…"}</code>
           </div>
         </div>
 

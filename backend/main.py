@@ -20,6 +20,8 @@ from backend.api.routes import (
     teacher_router,
     recommendations_router,
     student_dashboard_router,
+    quiz_router,
+    assessment_router,
 )
 from backend.api.routes import study_plan
 
@@ -70,6 +72,8 @@ app.include_router(study_plan.router, prefix="/api/v1", tags=["study-plan"])
 app.include_router(teacher_router, prefix="/api/v1", tags=["teacher"])
 app.include_router(recommendations_router, prefix="/api/v1", tags=["recommendations"])
 app.include_router(student_dashboard_router, prefix="/api/v1", tags=["student-dashboard"])
+app.include_router(quiz_router, prefix="/api/v1", tags=["quiz"])
+app.include_router(assessment_router, prefix="/api/v1", tags=["assessment"])
 
 # Initialize database tables & RAG components once at startup
 init_db()

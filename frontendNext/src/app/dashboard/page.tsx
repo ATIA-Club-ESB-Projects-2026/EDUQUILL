@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import TemplateShell from "@/components/eduquill/TemplateShell";
 import useSWR from "swr";
@@ -176,8 +176,13 @@ export default function DashboardPage() {
   }, [latestPlan]);
 
   // Teachers are redirected to the teacher dashboard
+  useEffect(() => {
+    if (user?.role === "teacher") {
+      router.push("/teacher-dashboard");
+    }
+  }, [user, router]);
+
   if (user?.role === "teacher") {
-    router.push("/teacher-dashboard");
     return null;
   }
 

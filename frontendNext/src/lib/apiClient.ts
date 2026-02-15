@@ -23,7 +23,9 @@ async function jsonOrThrow(res: Response) {
     } catch {
       // ignore parse errors
     }
-    throw { details };
+    const err = new Error(details);
+    (err as any).details = details;
+    throw err;
   }
   return res.json();
 }
@@ -638,6 +640,138 @@ export async function fetchStudentDashboard(
 ): Promise<StudentDashboardData> {
   const res = await fetch(`${API_BASE}/student/dashboard?days=${days}`, {
     headers: authHeaders(),
+  });
+  return jsonOrThrow(res);
+}
+
+
+// ── Quiz Generation ────────────────────────────────────────────────
+
+export interface QuizQuestion {
+  id: number;
+  type: "mcq" | "true_false" | "short_answer";
+  question: string;
+  options: string[] | null;
+  correct_answer: string;
+  explanation: string;
+  difficulty: string;
+}
+
+export interface QuizGenerateParams {
+  topic: string;
+  num_questions?: number;
+  question_type?: "mcq" | "true_false" | "short_answer" | "mixed";
+  difficulty?: "easy" | "medium" | "hard";
+  use_documents?: boolean;
+  doc_type?: string | null;
+  model?: string | null;
+  provider_type?: string | null;
+  api_key?: string | null;
+}
+
+export interface QuizGenerateResponse {
+  questions: QuizQuestion[];
+  topic: string;
+  difficulty: string;
+  question_type: string;
+  context_used: boolean;
+  source_count: number;
+}
+
+export async function generateQuiz(
+  params: QuizGenerateParams
+): Promise<QuizGenerateResponse> {
+  const res = await fetch(`${API_BASE}/quiz/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(params),
+  });
+  return jsonOrThrow(res);
+}
+
+
+// ── Quiz Grading (full quiz) ───────────────────────────────────────
+
+export interface QuizGradeAnswer {
+  question_id: number;
+  answer: string;
+}
+
+export interface QuizGradeQuestion {
+  id: number;
+  type: string;
+  question: string;
+  options?: string[] | null;
+  correct_answer: string;
+}
+
+export interface QuizGradeResultItem {
+  question_id: number;
+  score: number;
+  max_score: number;
+  feedback: string;
+  grade_letter: string;
+  strengths?: string[];
+  improvements?: string[];
+  is_correct?: boolean | null;
+}
+
+export interface QuizGradeResponse {
+  results: QuizGradeResultItem[];
+  total_score: number;
+  total_possible: number;
+  percentage: number;
+  grade_letter: string;
+  questions_graded: number;
+}
+
+export async function gradeQuiz(
+  questions: QuizGradeQuestion[],
+  answers: QuizGradeAnswer[],
+  rubric: string = "comprehensive"
+): Promise<QuizGradeResponse> {
+  const res = await fetch(`${API_BASE}/quiz/grade`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ questions, answers, rubric }),
+  });
+  return jsonOrThrow(res);
+}
+
+
+// ── Assessment / Single Answer Grading ─────────────────────────────
+
+export interface GradeAnswerParams {
+  question: string;
+  student_answer: string;
+  correct_answer?: string | null;
+  question_type?: "mcq" | "true_false" | "short_answer";
+  rubric?: "accuracy" | "critical_thinking" | "technical" | "conciseness" | "comprehensive";
+  model?: string | null;
+  provider_type?: string | null;
+  api_key?: string | null;
+}
+
+export interface GradeResult {
+  score: number;
+  max_score: number;
+  percentage: number;
+  grade_letter: string;
+  feedback: string;
+  strengths: string[];
+  improvements: string[];
+  key_concepts_covered: string[];
+  key_concepts_missing: string[];
+  is_correct?: boolean | null;
+}
+
+export async function gradeAnswer(
+  params: GradeAnswerParams
+): Promise<GradeResult> {
+  const res = await fetch(`${API_BASE}/assessment/grade`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(params),
   });
   return jsonOrThrow(res);
 }

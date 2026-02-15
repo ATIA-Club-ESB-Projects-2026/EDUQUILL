@@ -5,6 +5,7 @@ import {
   ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useState,
 } from "react";
 
@@ -38,7 +39,7 @@ const DEFAULT_SETTINGS: Settings = {
   chatProvider: "groq",
   chatModel: "llama-3.3-70b-versatile",
   retrieveK: 5,
-  sessionId: generateSessionId(),
+  sessionId: "",
   voiceMode: "Browser (Standard)",
   ttsProvider: "gTTS (Basic)",
   ttsVoice: "Elli",
@@ -56,6 +57,13 @@ const SettingsContext = createContext<SettingsContextValue>({
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+
+  // Generate sessionId on the client only (avoids SSR/hydration mismatch)
+  useEffect(() => {
+    setSettings((prev) =>
+      prev.sessionId ? prev : { ...prev, sessionId: generateSessionId() }
+    );
+  }, []);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));

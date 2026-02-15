@@ -3,93 +3,104 @@
 import { useState } from "react";
 import TemplateShell from "@/components/eduquill/TemplateShell";
 import { useSettings } from "@/lib/settings";
-
-type QuizQuestion = {
-  id: number;
-  type: "mcq" | "short_answer";
-  question: string;
-  options?: string[];
-  correctAnswer: string;
-  explanation: string;
-};
-
-const SAMPLE_QUESTIONS: QuizQuestion[] = [
-  {
-    id: 1,
-    type: "mcq",
-    question:
-      "What is Retrieval-Augmented Generation (RAG)?",
-    options: [
-      "A method for training neural networks from scratch",
-      "A technique that combines document retrieval with LLM generation",
-      "A type of database indexing strategy",
-      "A frontend rendering framework",
-    ],
-    correctAnswer:
-      "A technique that combines document retrieval with LLM generation",
-    explanation:
-      "RAG retrieves relevant documents from a knowledge base and provides them as context to an LLM for generating accurate, grounded responses.",
-  },
-  {
-    id: 2,
-    type: "mcq",
-    question: "Which embedding model is used in EduQuill for document vectorization?",
-    options: [
-      "GPT-4",
-      "BERT-large",
-      "all-MiniLM-L6-v2",
-      "text-embedding-ada-002",
-    ],
-    correctAnswer: "all-MiniLM-L6-v2",
-    explanation:
-      "EduQuill uses the HuggingFace all-MiniLM-L6-v2 model to create dense vector embeddings of document chunks.",
-  },
-  {
-    id: 3,
-    type: "short_answer",
-    question:
-      "Explain how the auto-grader module provides feedback to students.",
-    options: undefined,
-    correctAnswer:
-      "The auto-grader uses NLP-based analysis to evaluate short answers against a rubric, providing scores and personalized feedback.",
-    explanation:
-      "The module compares student responses to expected answers using semantic similarity and rubric criteria.",
-  },
-];
+import {
+  generateQuiz,
+  gradeQuiz,
+  QuizQuestion,
+  QuizGradeResponse,
+} from "@/lib/apiClient";
 
 export default function QuizPage() {
   const { settings } = useSettings();
   const [topic, setTopic] = useState("");
   const [numQuestions, setNumQuestions] = useState(5);
-  const [questionType, setQuestionType] = useState<"mcq" | "short_answer" | "mixed">("mixed");
-  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [questionType, setQuestionType] = useState<
+    "mcq" | "short_answer" | "mixed"
+  >("mixed");
+  const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">(
+    "medium"
+  );
+  const [useDocuments, setUseDocuments] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [grading, setGrading] = useState(false);
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [showPreview, setShowPreview] = useState(false);
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string>>({});
+  const [selectedAnswers, setSelectedAnswers] = useState<
+    Record<number, string>
+  >({});
   const [showResults, setShowResults] = useState(false);
+  const [gradeResults, setGradeResults] = useState<QuizGradeResponse | null>(
+    null
+  );
+  const [contextUsed, setContextUsed] = useState(false);
+  const [sourceCount, setSourceCount] = useState(0);
+  const [error, setError] = useState("");
 
   const handleGenerate = async () => {
+    if (!topic.trim()) {
+      setError("Please enter a topic or chapter name.");
+      return;
+    }
     setGenerating(true);
     setShowResults(false);
     setSelectedAnswers({});
+    setGradeResults(null);
+    setError("");
 
-    // Simulate quiz generation (backend endpoint is not yet implemented)
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    setQuestions(SAMPLE_QUESTIONS);
-    setShowPreview(true);
-    setGenerating(false);
+    try {
+      const result = await generateQuiz({
+        topic: topic.trim(),
+        num_questions: numQuestions,
+        question_type: questionType,
+        difficulty,
+        use_documents: useDocuments,
+      });
+      setQuestions(result.questions);
+      setContextUsed(result.context_used);
+      setSourceCount(result.source_count);
+      setShowPreview(true);
+    } catch (err: any) {
+      setError(err?.message || "Quiz generation failed. Please try again.");
+    } finally {
+      setGenerating(false);
+    }
   };
 
-  const handleSubmitQuiz = () => {
-    setShowResults(true);
+  const handleSubmitQuiz = async () => {
+    setGrading(true);
+    setError("");
+
+    try {
+      const answers = questions
+        .filter((q) => selectedAnswers[q.id])
+        .map((q) => ({
+          question_id: q.id,
+          answer: selectedAnswers[q.id],
+        }));
+
+      const result = await gradeQuiz(
+        questions.map((q) => ({
+          id: q.id,
+          type: q.type,
+          question: q.question,
+          options: q.options,
+          correct_answer: q.correct_answer,
+        })),
+        answers,
+        "comprehensive"
+      );
+
+      setGradeResults(result);
+      setShowResults(true);
+    } catch (err: any) {
+      setError(err?.message || "Grading failed. Please try again.");
+    } finally {
+      setGrading(false);
+    }
   };
 
-  const score = showResults
-    ? SAMPLE_QUESTIONS.filter(
-        (q) => selectedAnswers[q.id] === q.correctAnswer
-      ).length
-    : 0;
+  const getResultForQuestion = (qid: number) =>
+    gradeResults?.results.find((r) => r.question_id === qid);
 
   return (
     <TemplateShell title="Quiz Generator">
@@ -98,15 +109,26 @@ export default function QuizPage() {
           <h1 className="eduquill-page-title">📝 Quiz Generator</h1>
           <p className="eduquill-muted">
             Auto-generate MCQ and short-answer quizzes from your course
-            materials. Teachers can review, edit, and publish assessments.
+            materials. AI-powered with real grading and feedback.
           </p>
         </div>
         <div className="eduquill-action-row">
-          <div className="eduquill-pill">
-            Model: {settings.chatModel}
-          </div>
+          <div className="eduquill-pill">Model: {settings.chatModel}</div>
         </div>
       </div>
+
+      {error && (
+        <div
+          className="eduquill-card"
+          style={{
+            marginBottom: "16px",
+            background: "rgba(220,53,69,0.08)",
+            border: "1px solid rgba(220,53,69,0.3)",
+          }}
+        >
+          <span style={{ color: "#dc3545" }}>⚠️ {error}</span>
+        </div>
+      )}
 
       <div className="eduquill-grid two">
         {/* Generation Settings */}
@@ -178,23 +200,51 @@ export default function QuizPage() {
             <option value="hard">🔴 Hard</option>
           </select>
 
+          <label
+            className="eduquill-form-label"
+            style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "8px" }}
+          >
+            <input
+              type="checkbox"
+              checked={useDocuments}
+              onChange={(e) => setUseDocuments(e.target.checked)}
+            />
+            Use uploaded documents as knowledge source
+          </label>
+
           <div className="eduquill-action-row" style={{ marginTop: "18px" }}>
             <button
               className="btn btn-primary"
               onClick={handleGenerate}
-              disabled={generating}
+              disabled={generating || !topic.trim()}
             >
               {generating ? "⏳ Generating..." : "🚀 Generate Quiz"}
             </button>
           </div>
 
-          <div className="eduquill-muted" style={{ marginTop: "12px" }}>
-            💡 Quiz generation uses your uploaded documents as the knowledge
-            source. Upload materials in the Documents section first.
-          </div>
+          {contextUsed && showPreview && (
+            <div
+              className="eduquill-muted"
+              style={{
+                marginTop: "12px",
+                color: "var(--primary)",
+                fontWeight: 500,
+              }}
+            >
+              📚 Generated from {sourceCount} document chunk
+              {sourceCount !== 1 ? "s" : ""}
+            </div>
+          )}
+
+          {!contextUsed && showPreview && (
+            <div className="eduquill-muted" style={{ marginTop: "12px" }}>
+              💡 Generated from general knowledge. Upload documents in the
+              Documents section for topic-specific quizzes.
+            </div>
+          )}
         </div>
 
-        {/* Workflow */}
+        {/* Workflow + Stats */}
         <div className="eduquill-card">
           <div className="eduquill-section-title">🔄 Quiz Workflow</div>
           <div className="eduquill-workflow">
@@ -207,113 +257,230 @@ export default function QuizPage() {
                 </p>
               </div>
             </div>
-            <div className={`eduquill-workflow-step ${questions.length > 0 ? "active" : ""}`}>
+            <div
+              className={`eduquill-workflow-step ${
+                questions.length > 0 ? "active" : ""
+              }`}
+            >
               <span className="eduquill-workflow-num">2</span>
               <div>
                 <strong>Generate Questions</strong>
                 <p className="eduquill-muted">
-                  AI extracts objectives and creates questions
+                  AI generates questions from your topic &amp; documents
                 </p>
               </div>
             </div>
-            <div className={`eduquill-workflow-step ${showPreview ? "active" : ""}`}>
+            <div
+              className={`eduquill-workflow-step ${showPreview ? "active" : ""}`}
+            >
               <span className="eduquill-workflow-num">3</span>
               <div>
-                <strong>Review &amp; Edit</strong>
+                <strong>Take the Quiz</strong>
                 <p className="eduquill-muted">
-                  Teachers review, modify, and approve questions
+                  Answer the questions — MCQ picks and short answers
                 </p>
               </div>
             </div>
-            <div className="eduquill-workflow-step">
+            <div
+              className={`eduquill-workflow-step ${showResults ? "active" : ""}`}
+            >
               <span className="eduquill-workflow-num">4</span>
               <div>
-                <strong>Publish Quiz</strong>
+                <strong>AI Grading &amp; Feedback</strong>
                 <p className="eduquill-muted">
-                  Students access and complete the assessment
+                  Get instant scores, feedback, and explanations
                 </p>
               </div>
             </div>
           </div>
+
+          {/* Grade summary */}
+          {showResults && gradeResults && (
+            <div style={{ marginTop: "16px" }}>
+              <div className="eduquill-section-title">📊 Results Summary</div>
+              <div className="eduquill-grid two" style={{ gap: "8px" }}>
+                <div className="eduquill-stat-card">
+                  <div className="eduquill-stat-value">
+                    {gradeResults.percentage}%
+                  </div>
+                  <div className="eduquill-stat-label">Score</div>
+                </div>
+                <div className="eduquill-stat-card">
+                  <div className="eduquill-stat-value">
+                    {gradeResults.grade_letter}
+                  </div>
+                  <div className="eduquill-stat-label">Grade</div>
+                </div>
+                <div className="eduquill-stat-card">
+                  <div className="eduquill-stat-value">
+                    {gradeResults.total_score}/{gradeResults.total_possible}
+                  </div>
+                  <div className="eduquill-stat-label">Points</div>
+                </div>
+                <div className="eduquill-stat-card">
+                  <div className="eduquill-stat-value">
+                    {gradeResults.questions_graded}
+                  </div>
+                  <div className="eduquill-stat-label">Graded</div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Quiz Preview */}
+      {/* Quiz Preview / Take Quiz */}
       {showPreview && questions.length > 0 && (
         <div className="eduquill-card" style={{ marginTop: "18px" }}>
-          <div className="eduquill-section-title" style={{ marginBottom: "16px" }}>
-            📄 Quiz Preview {showResults && (
-              <span className="eduquill-pill success" style={{ marginLeft: "12px" }}>
-                Score: {score}/{questions.length}
+          <div
+            className="eduquill-section-title"
+            style={{ marginBottom: "16px" }}
+          >
+            📄 {showResults ? "Quiz Results" : "Take the Quiz"}
+            {showResults && gradeResults && (
+              <span
+                className={`eduquill-pill ${
+                  gradeResults.percentage >= 70 ? "success" : "warning"
+                }`}
+                style={{ marginLeft: "12px" }}
+              >
+                {gradeResults.percentage}% — Grade {gradeResults.grade_letter}
               </span>
             )}
           </div>
 
-          {questions.map((q, index) => (
-            <div key={q.id} className="eduquill-quiz-question">
-              <div className="eduquill-quiz-question-header">
-                <span className="eduquill-pill">
-                  {q.type === "mcq" ? "MCQ" : "Short Answer"}
-                </span>
-                <strong>Question {index + 1}</strong>
+          {questions.map((q, index) => {
+            const result = showResults ? getResultForQuestion(q.id) : null;
+            return (
+              <div key={q.id} className="eduquill-quiz-question">
+                <div className="eduquill-quiz-question-header">
+                  <span className="eduquill-pill">
+                    {q.type === "mcq"
+                      ? "MCQ"
+                      : q.type === "true_false"
+                      ? "True/False"
+                      : "Short Answer"}
+                  </span>
+                  <span className="eduquill-pill">{q.difficulty}</span>
+                  <strong>Question {index + 1}</strong>
+                  {result && (
+                    <span
+                      className={`eduquill-pill ${
+                        result.score >= 7
+                          ? "success"
+                          : result.score >= 5
+                          ? "warning"
+                          : ""
+                      }`}
+                      style={{
+                        marginLeft: "auto",
+                        background:
+                          result.score < 5
+                            ? "rgba(220,53,69,0.15)"
+                            : undefined,
+                        color: result.score < 5 ? "#dc3545" : undefined,
+                      }}
+                    >
+                      {result.score}/{result.max_score}
+                    </span>
+                  )}
+                </div>
+                <p>{q.question}</p>
+
+                {(q.type === "mcq" || q.type === "true_false") && q.options ? (
+                  <div className="eduquill-quiz-options">
+                    {q.options.map((option) => {
+                      const isSelected = selectedAnswers[q.id] === option;
+                      const isCorrect =
+                        showResults && option === q.correct_answer;
+                      const isWrong =
+                        showResults &&
+                        isSelected &&
+                        option !== q.correct_answer;
+                      return (
+                        <label
+                          key={option}
+                          className={`eduquill-quiz-option ${
+                            isSelected ? "selected" : ""
+                          } ${isCorrect ? "correct" : ""} ${
+                            isWrong ? "wrong" : ""
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`q-${q.id}`}
+                            value={option}
+                            checked={isSelected}
+                            onChange={() =>
+                              !showResults &&
+                              setSelectedAnswers((prev) => ({
+                                ...prev,
+                                [q.id]: option,
+                              }))
+                            }
+                            disabled={showResults}
+                          />
+                          {option}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <textarea
+                    className="eduquill-form-control"
+                    rows={3}
+                    placeholder="Write your answer..."
+                    value={selectedAnswers[q.id] || ""}
+                    onChange={(e) =>
+                      !showResults &&
+                      setSelectedAnswers((prev) => ({
+                        ...prev,
+                        [q.id]: e.target.value,
+                      }))
+                    }
+                    disabled={showResults}
+                  />
+                )}
+
+                {showResults && (
+                  <div className="eduquill-quiz-explanation">
+                    <strong>✅ Correct Answer:</strong> {q.correct_answer}
+                    <br />
+                    <strong>💡 Explanation:</strong> {q.explanation}
+                    {result?.feedback && (
+                      <>
+                        <br />
+                        <strong>📝 Feedback:</strong> {result.feedback}
+                      </>
+                    )}
+                    {result?.strengths && result.strengths.length > 0 && (
+                      <div style={{ marginTop: "6px" }}>
+                        <strong>💪 Strengths:</strong>{" "}
+                        {result.strengths.join(", ")}
+                      </div>
+                    )}
+                    {result?.improvements && result.improvements.length > 0 && (
+                      <div style={{ marginTop: "4px" }}>
+                        <strong>📈 To improve:</strong>{" "}
+                        {result.improvements.join(", ")}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <p>{q.question}</p>
-
-              {q.type === "mcq" && q.options ? (
-                <div className="eduquill-quiz-options">
-                  {q.options.map((option) => {
-                    const isSelected = selectedAnswers[q.id] === option;
-                    const isCorrect = showResults && option === q.correctAnswer;
-                    const isWrong = showResults && isSelected && option !== q.correctAnswer;
-                    return (
-                      <label
-                        key={option}
-                        className={`eduquill-quiz-option ${isSelected ? "selected" : ""} ${isCorrect ? "correct" : ""} ${isWrong ? "wrong" : ""}`}
-                      >
-                        <input
-                          type="radio"
-                          name={`q-${q.id}`}
-                          value={option}
-                          checked={isSelected}
-                          onChange={() =>
-                            !showResults &&
-                            setSelectedAnswers((prev) => ({ ...prev, [q.id]: option }))
-                          }
-                          disabled={showResults}
-                        />
-                        {option}
-                      </label>
-                    );
-                  })}
-                </div>
-              ) : (
-                <textarea
-                  className="eduquill-form-control"
-                  rows={3}
-                  placeholder="Write your answer..."
-                  value={selectedAnswers[q.id] || ""}
-                  onChange={(e) =>
-                    !showResults &&
-                    setSelectedAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                  }
-                  disabled={showResults}
-                />
-              )}
-
-              {showResults && (
-                <div className="eduquill-quiz-explanation">
-                  <strong>✅ Correct Answer:</strong> {q.correctAnswer}
-                  <br />
-                  <strong>💡 Explanation:</strong> {q.explanation}
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
 
           <div className="eduquill-action-row" style={{ marginTop: "18px" }}>
             {!showResults ? (
-              <button className="btn btn-primary" onClick={handleSubmitQuiz}>
-                📊 Submit &amp; Grade
+              <button
+                className="btn btn-primary"
+                onClick={handleSubmitQuiz}
+                disabled={
+                  grading || Object.keys(selectedAnswers).length === 0
+                }
+              >
+                {grading ? "⏳ Grading..." : "📊 Submit & Grade"}
               </button>
             ) : (
               <button
@@ -323,6 +490,10 @@ export default function QuizPage() {
                   setSelectedAnswers({});
                   setShowPreview(false);
                   setQuestions([]);
+                  setGradeResults(null);
+                  setContextUsed(false);
+                  setSourceCount(0);
+                  setError("");
                 }}
               >
                 🔄 Generate New Quiz
